@@ -399,8 +399,8 @@ export function createInitialState(
     {
       id: 1,
       name: 'Bari',
-      x: 280,
-      y: 234,
+      x: 478,
+      y: 256,
       radius: PLAYER_RADIUS,
       facingX: 0,
       facingY: 1,
@@ -415,8 +415,8 @@ export function createInitialState(
     {
       id: 2,
       name: 'Milo',
-      x: 860,
-      y: 234,
+      x: 796,
+      y: 256,
       radius: PLAYER_RADIUS,
       facingX: 0,
       facingY: 1,

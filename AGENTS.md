@@ -9,20 +9,20 @@ All agents working on this repository MUST follow these rules alongside [spec.md
 - **Zero Stress:** Customers NEVER have rage meters and NEVER leave angry. Faster service or "fresh from the oven" pastries grant bonus tips and Cozy Hearts, while a slow pace always stays warm and rewarding.
 - **No Burned Pastries:** Pastries left in the oven too long never burn into trash — they simply cool down on the counter/display and lose the "fresh from the oven" bonus.
 - **Day Cycle (`07:00–19:00`) with Configurable Day Length:** Settings include a day-length toggle of **8 / 10 / 12 minutes** (`DAY_DURATION_OPTIONS = [480, 600, 720]`), defaulting to **8 minutes** (`480` seconds). An Open/Closed sign allows closing early, and end-of-day shopping/decorating has zero timer.
-- **Soft 2D Illustrated Aesthetic (No Pixel Art):** Rounded organic shapes, warm espresso-brown outlines (`#3B2A22`) instead of harsh black, soft elliptical drop shadows, warm natural palette (sage grass `#A8C3A0`, gravel `#E6D8C3`, light oak `#C99A6B`, cream `#FAF3E8`, terracotta `#D97B59`). Never ship grey placeholder boxes.
+- **3D Cozy Diorama Aesthetic (Leafy Corner / Overcooked vibe, No Pixel Art, No Flat Plastic Boxes):** Stylized 3D rendering with Three.js (`PCFSoftShadowMap`, `ACESFilmicToneMapping`, warm `DirectionalLight` + soft `HemisphereLight`), 3/4 isometric camera angle, subtle procedural `CanvasTexture` materials (wood grain, soft dappled grass, warm gravel, striped fabric awning, terracotta), and one unified central coffee cart & bakery caravan.
 - **Effortless 2-Player Local Co-op:** Simultaneous support for shared keyboard (`WASD` + `E`/`Space` + `Q` for P1; `Arrows` + `Enter`/`Right Shift` + `/`/`Right Ctrl` for P2) and 2 controllers via the browser `Gamepad API`, plus **Smart Snap / Soft Highlight** on the nearest interactable station.
 
 ---
 
 ## 2. Architecture & Separation of Concerns
-- **Stack:** `Vite + React + TypeScript + HTML5 Canvas (2D) + Vitest`.
+- **Stack:** `Vite + React + TypeScript + Three.js (3D WebGL) + Vitest`.
 - **Directory Layout:**
-  - `src/game/` — All game data, simulation, input, Canvas rendering, and Web Audio:
+  - `src/game/` — All game data, simulation, input, 3D Three.js rendering, and Web Audio:
     - `src/game/types.ts` — Shared TypeScript interfaces & types.
-    - `src/game/config.ts` — Balance tables, layout constants, `DAY_DURATION_OPTIONS`, recipes, palette.
-    - `src/game/engine.ts` — Pure game simulation & state transitions (ZERO DOM/Canvas imports so it is 100% unit-testable).
+    - `src/game/config.ts` — Balance tables, unified cart & yard layout constants, `DAY_DURATION_OPTIONS`, recipes, palette.
+    - `src/game/engine.ts` — Pure game simulation & state transitions (ZERO DOM/Three.js imports so it is 100% unit-testable).
     - `src/game/input.ts` — Unified Keyboard + Gamepad API input manager.
-    - `src/game/renderer.ts` — Soft 2D illustrated Canvas renderer, dynamic lighting (07:00–19:00), particles & Smart Highlight.
+    - `src/game/renderer.ts` — Three.js 3D Cozy Diorama renderer, procedural `CanvasTexture` materials, soft shadows, dynamic lighting (07:00–19:00), 3D particles & Smart Highlight.
     - `src/game/audio.ts` — Gentle Web Audio API synthesized SFX with mute toggle.
   - `src/ui/` — Clean React components for HUD, Settings modal (including 8/10/12 min day-length switch), End-of-Day summary, Upgrade Shop, and Yard Decor mode.
 - **Performance Target:** Smooth 60 FPS, fixed/clamped `dt` step, no per-frame allocations in hot loops where avoidable, clean `requestAnimationFrame` lifecycle.

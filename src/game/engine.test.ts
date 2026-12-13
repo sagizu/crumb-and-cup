@@ -163,4 +163,19 @@ describe('Crumb & Cup — Sprint 1 Engine', () => {
     setDayDuration(state, 720);
     expect(state.settings.dayDurationSeconds).toBe(720);
   });
+
+  it('lets both players walk freely through the unified cart aisle and exit into the yard', () => {
+    const state = createInitialState();
+    const startX = state.players[0].x;
+    const input = emptyInput();
+    input.p1.moveX = -1; // walk left out of the unified cart side entrance
+
+    for (let i = 0; i < 40; i += 1) {
+      stepGame(state, input, 0.04);
+    }
+
+    // Should have exited smoothly past the left edge of the cart (x < 296)
+    expect(state.players[0].x).toBeLessThan(290);
+    expect(state.players[0].x).toBeLessThan(startX - 180);
+  });
 });

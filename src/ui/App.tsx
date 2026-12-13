@@ -4,8 +4,6 @@ import {
   DAY_DURATION_LABELS,
   DAY_DURATION_OPTIONS,
   DEFAULT_DAY_DURATION,
-  WORLD_HEIGHT,
-  WORLD_WIDTH,
 } from '../game/config';
 import {
   createInitialState,
@@ -14,7 +12,7 @@ import {
   stepGame,
 } from '../game/engine';
 import { InputManager } from '../game/input';
-import { renderGame } from '../game/renderer';
+import { CrumbAndCupRenderer } from '../game/renderer';
 import type { DayDurationSeconds, GameState } from '../game/types';
 import './App.css';
 
@@ -25,6 +23,8 @@ interface HudSnapshot {
   statusHint: string;
   connectedGamepads: number;
 }
+
+type ActiveModal = 'none' | 'settings' | 'help';
 
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -37,7 +37,7 @@ export function App() {
     audioRef.current = new CozyAudio();
   }
 
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [modal, setModal] = useState<ActiveModal>('none');
   const [dayDuration, setDayDurationState] =
     useState<DayDurationSeconds>(DEFAULT_DAY_DURATION);
   const [muted, setMutedState] = useState(false);
@@ -45,20 +45,30 @@ export function App() {
     dayNumber: 1,
     cozyHearts: 3,
     isOpen: true,
-    statusHint: stateRef.current.statusHint,
+    statusHint: '',
     connectedGamepads: 0,
   });
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setModal('none');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = WORLD_WIDTH * dpr;
-    canvas.height = WORLD_HEIGHT * dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !stateRef.current) return;
+
+    const renderer = new CrumbAndCupRenderer(canvas, stateRef.current);
+    const handleResize = () => {
+      renderer.resize(window.innerWidth, window.innerHeight);
+    };
+    handleResize();
+    window.addEventListener('resize', handleResize);
 
     const input = new InputManager();
     input.attach();
@@ -66,6 +76,7 @@ export function App() {
     let rafId = 0;
     let lastTs = performance.now();
     let hudTimer = 0;
+    const initialHint = stateRef.current.statusHint;
 
     const frame = (now: number) => {
       const dt = (now - lastTs) / 1000;
@@ -79,16 +90,17 @@ export function App() {
         audioRef.current?.play(sound.kind);
       }
 
-      renderGame(ctx, state);
+      renderer.render(state);
 
       hudTimer += dt;
       if (hudTimer >= 0.12) {
         hudTimer = 0;
+        const visibleHint = state.statusHint === initialHint ? '' : state.statusHint;
         setHud((prev) => {
           if (
             prev.cozyHearts === state.cozyHearts &&
             prev.isOpen === state.isOpen &&
-            prev.statusHint === state.statusHint &&
+            prev.statusHint === visibleHint &&
             prev.connectedGamepads === snapshot.connectedGamepads &&
             prev.dayNumber === state.dayNumber
           ) {
@@ -98,7 +110,7 @@ export function App() {
             dayNumber: state.dayNumber,
             cozyHearts: state.cozyHearts,
             isOpen: state.isOpen,
-            statusHint: state.statusHint,
+            statusHint: visibleHint,
             connectedGamepads: snapshot.connectedGamepads,
           };
         });
@@ -111,7 +123,9 @@ export function App() {
 
     return () => {
       window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', handleResize);
       input.detach();
+      renderer.dispose();
     };
   }, []);
 
@@ -129,139 +143,183 @@ export function App() {
 
   return (
     <div className="app-shell">
-      <div className="stage-frame">
-        <canvas
-          ref={canvasRef}
-          className="game-canvas"
-          aria-label="Crumb & Cup Cozy Yard"
-        />
+      <canvas
+        ref={canvasRef}
+        className="game-canvas"
+        aria-label="Crumb & Cup 3D Cozy Yard"
+      />
 
-        {/* Top HUD */}
-        <header className="hud-top">
-          <div className="hud-group">
-            <div className="hud-pill brand-pill">
-              <span className="brand-dot" />
-              Crumb &amp; Cup
-            </div>
+      {/* Minimal, Airy Top HUD */}
+      <header className="hud-top">
+        <div className="hud-group">
+          <div className="hud-pill brand-pill">
+            <span className="brand-dot" />
+            Crumb &amp; Cup
+          </div>
+          <div className="hud-pill">
+            <span>Day {hud.dayNumber} · 07:00</span>
+            <span className={`status-badge ${hud.isOpen ? 'open' : 'closed'}`}>
+              {hud.isOpen ? 'Open' : 'Closed'}
+            </span>
+          </div>
+          <div className="hud-pill" aria-label="Cozy Hearts">
+            <span>♥ {hud.cozyHearts}</span>
+          </div>
+          {hud.connectedGamepads > 0 && (
             <div className="hud-pill">
-              <span>Day {hud.dayNumber} · 07:00</span>
-              <span className={`status-badge ${hud.isOpen ? 'open' : 'closed'}`}>
-                {hud.isOpen ? 'Open' : 'Closed'}
-              </span>
+              🎮 {hud.connectedGamepads}
             </div>
-            <div className="hud-pill" aria-label="Cozy Hearts">
-              <span>♥ {hud.cozyHearts}</span>
-            </div>
-            {hud.connectedGamepads > 0 && (
-              <div className="hud-pill">
-                🎮 {hud.connectedGamepads} Gamepad
-                {hud.connectedGamepads > 1 ? 's' : ''}
-              </div>
-            )}
-          </div>
+          )}
+        </div>
 
-          <div className="hud-group">
-            <button
-              type="button"
-              className="hud-btn"
-              onClick={handleToggleMute}
-              aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-            >
-              {muted ? '🔇 Muted' : '🔊 Sound'}
-            </button>
-            <button
-              type="button"
-              className="hud-btn"
-              onClick={() => setSettingsOpen(true)}
-            >
-              ⚙ Settings
-            </button>
-          </div>
-        </header>
-
-        {/* Bottom Cozy Hint & Controls Legend */}
-        <footer className="hud-bottom">
-          <div className="hint-pill" role="status">
-            {hud.statusHint}
-          </div>
-          <div className="controls-pill">
-            <span className="player-tag">
-              <span className="tag-swatch p1" />
-              P1: WASD · E/Space Pickup · Q Action
-            </span>
-            <span className="player-tag">
-              <span className="tag-swatch p2" />
-              P2: Arrows · Enter Pickup · / Action
-            </span>
-          </div>
-        </footer>
-
-        {/* Settings Modal */}
-        {settingsOpen && (
-          <div
-            className="modal-backdrop"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Game Settings"
-            onClick={() => setSettingsOpen(false)}
+        <div className="hud-group">
+          <button
+            type="button"
+            className="hud-btn icon-only"
+            onClick={handleToggleMute}
+            aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+            title={muted ? 'Unmute' : 'Sound On'}
           >
-            <div
-              className="settings-card"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="settings-header">
-                <h2 className="settings-title">Crumb &amp; Cup Settings</h2>
-                <button
-                  type="button"
-                  className="hud-btn"
-                  onClick={() => setSettingsOpen(false)}
-                >
-                  Close
-                </button>
-              </div>
+            {muted ? '🔇' : '🔊'}
+          </button>
+          <button
+            type="button"
+            className="hud-btn icon-only"
+            onClick={() => setModal(modal === 'help' ? 'none' : 'help')}
+            aria-label="Controls Help"
+            title="Controls"
+          >
+            ?
+          </button>
+          <button
+            type="button"
+            className="hud-btn"
+            onClick={() => setModal(modal === 'settings' ? 'none' : 'settings')}
+          >
+            ⚙ Settings
+          </button>
+        </div>
+      </header>
 
-              <div className="settings-section">
-                <span className="settings-label">
-                  Day Length (07:00–19:00)
-                </span>
-                <div className="duration-grid">
-                  {DAY_DURATION_OPTIONS.map((option) => (
-                    <button
-                      key={option}
-                      type="button"
-                      className={`duration-option ${
-                        dayDuration === option ? 'active' : ''
-                      }`}
-                      onClick={() => handleSelectDayDuration(option)}
-                    >
-                      {DAY_DURATION_LABELS[option]}
-                    </button>
-                  ))}
+      {/* Subtle floating action toast only after interaction */}
+      {hud.statusHint && (
+        <div className="toast-anchor" role="status">
+          <div className="toast-pill">{hud.statusHint}</div>
+        </div>
+      )}
+
+      {/* Controls Help Modal */}
+      {modal === 'help' && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Controls Help"
+          onClick={() => setModal('none')}
+        >
+          <div className="settings-card" onClick={(e) => e.stopPropagation()}>
+            <div className="settings-header">
+              <h2 className="settings-title">Local Co-op Controls</h2>
+              <button
+                type="button"
+                className="hud-btn"
+                onClick={() => setModal('none')}
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="controls-grid">
+              <div className="control-row">
+                <span className="tag-swatch p1" />
+                <div>
+                  <strong>Player 1 (Bari — Terracotta Apron)</strong>
+                  <div>Move: WASD · Pickup/Drop: E or Space · Action: Q</div>
                 </div>
               </div>
-
-              <div className="settings-section">
-                <span className="settings-label">Local Co-op Controls</span>
-                <ul className="controls-list">
-                  <li>
-                    <strong>Player 1 (Bari):</strong> WASD to move · E or Space
-                    to Pickup/Drop · Q for Action
-                  </li>
-                  <li>
-                    <strong>Player 2 (Milo):</strong> Arrow Keys to move · Enter
-                    or Right Shift to Pickup/Drop · / or Right Ctrl for Action
-                  </li>
-                  <li>
-                    <strong>Controllers:</strong> Plug in 1 or 2 gamepads
-                    anytime — Left Stick/D-Pad, A/Cross (Pickup), X/Square
-                    (Action)
-                  </li>
-                </ul>
+              <div className="control-row">
+                <span className="tag-swatch p2" />
+                <div>
+                  <strong>Player 2 (Milo — Sage Apron)</strong>
+                  <div>
+                    Move: Arrow Keys · Pickup/Drop: Enter or Right Shift · Action: / or Right Ctrl
+                  </div>
+                </div>
+              </div>
+              <div className="control-row">
+                <span className="tag-swatch pad" />
+                <div>
+                  <strong>Controllers (Gamepad API)</strong>
+                  <div>
+                    Plug in 1 or 2 controllers anytime — Left Stick / D-Pad, A/Cross (Pickup),
+                    X/Square (Action)
+                  </div>
+                </div>
               </div>
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
+
+      {/* Settings Modal */}
+      {modal === 'settings' && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Game Settings"
+          onClick={() => setModal('none')}
+        >
+          <div className="settings-card" onClick={(e) => e.stopPropagation()}>
+            <div className="settings-header">
+              <h2 className="settings-title">Crumb &amp; Cup Settings</h2>
+              <button
+                type="button"
+                className="hud-btn"
+                onClick={() => setModal('none')}
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="settings-section">
+              <span className="settings-label">Day Length (07:00–19:00)</span>
+              <div className="duration-grid">
+                {DAY_DURATION_OPTIONS.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    className={`duration-option ${
+                      dayDuration === option ? 'active' : ''
+                    }`}
+                    onClick={() => handleSelectDayDuration(option)}
+                  >
+                    {DAY_DURATION_LABELS[option]}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="settings-section">
+              <span className="settings-label">Local Co-op Controls</span>
+              <div className="controls-grid">
+                <div className="control-row">
+                  <span className="tag-swatch p1" />
+                  <div>
+                    <strong>P1 (Bari):</strong> WASD · E/Space Pickup · Q Action
+                  </div>
+                </div>
+                <div className="control-row">
+                  <span className="tag-swatch p2" />
+                  <div>
+                    <strong>P2 (Milo):</strong> Arrows · Enter/RShift Pickup · / or RCtrl Action
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

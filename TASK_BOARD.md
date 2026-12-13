@@ -20,6 +20,20 @@
 
 ---
 
+## Sprint 1.5 — 3D Cozy Diorama & Unified Coffee Cart (Milestone 1.5)
+**Goal:** Upgrade the visual layer to a warm, tactile **Three.js 3D Cozy Diorama** (3/4 isometric camera, soft real shadows, procedural `CanvasTexture` materials, cute 3D characters) and unify all stations into **one roomy central Coffee Cart & Bakery Caravan** with an airy, uncluttered HUD.
+
+| ID | Agent | Task | Definition of Done | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| S1.5-1 | `project-manager` | Update `spec.md`, `AGENTS.md`, and `TASK_BOARD.md` with Sprint 1.5 scope & agent assignments | Docs updated and aligned on 3D Diorama + Unified Cart | DONE |
+| S1.5-2 | `game-designer` | Redesign `INITIAL_STATIONS` & cart footprint in `config.ts` into one unified central coffee cart (coffee left, bakery+sink right, counter+display front, open side aisles) | Both players can walk freely inside and out of the cart without bottlenecks | DONE |
+| S1.5-3 | `game-developer` | Keep `engine.ts` 100% pure (zero Three.js/DOM imports), adjust player spawns for unified cart, and update Vitest tests for aisle walkability & interactions | All unit tests pass and verify unified cart navigation & Smart Snap | DONE |
+| S1.5-4 | `ui-ux-artist` | Replace `renderer.ts` with Three.js 3D Cozy Diorama (`PCFSoftShadowMap`, `ACESFilmicToneMapping`, procedural wood/grass/gravel/fabric textures, 3D cart, 3D trees, string lights, cute 3D characters, glowing Smart Highlight) and declutter `src/ui/App.tsx` (full-bleed viewport, controls moved to Help/Settings) | Warm 3D diorama renders at 60 FPS with zero plastic boxes and airy HUD | DONE |
+| S1.5-5 | `code-reviewer` | Audit 60 FPS Three.js lifecycle (no per-frame geometry/material leaks, proper `dispose()`), strict TS, and pure `engine.ts` separation | Clean review sign-off | DONE |
+| S1.5-6 | `qa-engineer` | Run `typecheck`, `test`, `build`, verify live 3D WebGL scene in built-in browser (0 console/WebGL errors + comparison screenshot), push and verify CI green | Live 3D screenshot verified, GitHub Actions CI passes green | DONE |
+
+---
+
 ## Sprint 2 — Coffee & Bakery Core Loop (Milestone 2)
 **Goal:** Full preparation of all 4 MVP menu items (Espresso, Latte/Hafuch, Croissant batch of 4, Sourdough loaf), warm pastry display case, and zero-stress customer orders with tips & Cozy Hearts.
 

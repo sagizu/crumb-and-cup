@@ -65,118 +65,141 @@ export interface StationBlueprint {
   defaultActive?: boolean;
 }
 
+/** Footprint of the unified central Crumb & Cup coffee cart & bakery caravan */
+export const CART_BOUNDS = {
+  x: 296,
+  y: 120,
+  w: 688,
+  h: 248,
+} as const;
+
 /**
- * Initial Crumb & Cup yard layout (SPEC.md Section 3):
- * - North-West: Coffee Cart (Grinder, Espresso Machine, Milk Frother, Serving Counter)
- * - North-East: Bakery Corner (Dough Bench, Stone Oven, Wooden Display Case)
- * - Center/South: 3 Picnic Tables, Potted Plants, Dog Water Bowl, Wash Sink, Open/Closed Sign
+ * Unified Central Coffee Cart & Bakery Layout (SPEC.md Section 3):
+ * - Single roomy caravan/cart centered in the north yard with open side entries & 100px central aisle:
+ *   - Back-Left (Coffee): Bean Grinder, Espresso Machine, Milk Frother
+ *   - Back-Right (Bakery & Wash): Dough Bench, Stone Pastry Oven, Wash Sink
+ *   - Front Window (Yard-facing): Serving Counter (left) & Glass Pastry Display (right)
+ * - Sunny Yard: Open/Closed A-Frame Sign, Herb & Flower Pots, 3 Picnic Tables, Dog Water Bowl
  */
 export const INITIAL_STATIONS: readonly StationBlueprint[] = [
-  // Coffee Cart (North-West)
+  // Unified Cart — Back-Left: Coffee Bar
   {
     id: 'grinder',
     kind: 'grinder',
     label: 'Bean Grinder',
-    x: 120,
-    y: 138,
-    w: 96,
-    h: 72,
+    x: 318,
+    y: 136,
+    w: 94,
+    h: 66,
     solid: true,
   },
   {
     id: 'espresso',
     kind: 'espresso',
     label: 'Espresso Machine',
-    x: 224,
-    y: 138,
+    x: 420,
+    y: 136,
     w: 112,
-    h: 72,
+    h: 66,
     solid: true,
   },
   {
     id: 'frother',
     kind: 'frother',
     label: 'Milk Frother',
-    x: 344,
-    y: 138,
-    w: 96,
-    h: 72,
-    solid: true,
-  },
-  {
-    id: 'counter',
-    kind: 'counter',
-    label: 'Serving Counter',
-    x: 156,
-    y: 264,
-    w: 248,
-    h: 58,
+    x: 540,
+    y: 136,
+    w: 92,
+    h: 66,
     solid: true,
   },
 
-  // Bakery Corner (North-East)
+  // Unified Cart — Back-Right: Bakery & Sink
   {
     id: 'dough_bench',
     kind: 'dough_bench',
     label: 'Dough Bench',
-    x: 724,
-    y: 138,
-    w: 136,
-    h: 72,
+    x: 650,
+    y: 136,
+    w: 112,
+    h: 66,
     solid: true,
   },
   {
     id: 'stone_oven',
     kind: 'stone_oven',
     label: 'Stone Oven',
-    x: 874,
+    x: 770,
     y: 130,
-    w: 136,
-    h: 84,
+    w: 108,
+    h: 74,
     solid: true,
     defaultActive: true,
+  },
+  {
+    id: 'sink',
+    kind: 'sink',
+    label: 'Wash Sink',
+    x: 886,
+    y: 138,
+    w: 84,
+    h: 62,
+    solid: true,
+  },
+
+  // Unified Cart — Front Window facing the yard
+  {
+    id: 'counter',
+    kind: 'counter',
+    label: 'Serving Counter',
+    x: 336,
+    y: 306,
+    w: 288,
+    h: 52,
+    solid: true,
   },
   {
     id: 'display_case',
     kind: 'display_case',
     label: 'Pastry Display',
-    x: 760,
-    y: 264,
-    w: 210,
-    h: 58,
+    x: 656,
+    y: 306,
+    w: 288,
+    h: 52,
     solid: true,
   },
 
-  // Utility & Yard Sign
-  {
-    id: 'sink',
-    kind: 'sink',
-    label: 'Wash Sink',
-    x: 526,
-    y: 142,
-    w: 110,
-    h: 66,
-    solid: true,
-  },
+  // Outside beside the cart
   {
     id: 'open_sign',
     kind: 'open_sign',
     label: 'Open / Closed Sign',
-    x: 562,
-    y: 266,
-    w: 62,
-    h: 52,
+    x: 196,
+    y: 300,
+    w: 58,
+    h: 50,
     solid: true,
     defaultActive: true,
   },
+  {
+    id: 'planter',
+    kind: 'planter',
+    label: 'Herb & Flower Pots',
+    x: 1030,
+    y: 274,
+    w: 106,
+    h: 78,
+    solid: true,
+    defaultActive: false,
+  },
 
-  // 3 Picnic Tables (South & Center Yard)
+  // 3 Wooden Picnic Tables in the sunny yard
   {
     id: 'table_1',
     kind: 'picnic_table',
     label: 'Picnic Table 1',
-    x: 196,
-    y: 470,
+    x: 186,
+    y: 492,
     w: 164,
     h: 94,
     solid: true,
@@ -185,8 +208,8 @@ export const INITIAL_STATIONS: readonly StationBlueprint[] = [
     id: 'table_2',
     kind: 'picnic_table',
     label: 'Picnic Table 2',
-    x: 556,
-    y: 492,
+    x: 558,
+    y: 524,
     w: 164,
     h: 94,
     solid: true,
@@ -195,33 +218,22 @@ export const INITIAL_STATIONS: readonly StationBlueprint[] = [
     id: 'table_3',
     kind: 'picnic_table',
     label: 'Picnic Table 3',
-    x: 916,
-    y: 470,
+    x: 930,
+    y: 492,
     w: 164,
     h: 94,
     solid: true,
   },
 
-  // Cozy Yard Extras
-  {
-    id: 'planter',
-    kind: 'planter',
-    label: 'Herb & Flower Pots',
-    x: 1084,
-    y: 256,
-    w: 100,
-    h: 82,
-    solid: true,
-    defaultActive: false,
-  },
+  // Dog Water Bowl on the lawn
   {
     id: 'dog_bowl',
     kind: 'dog_bowl',
     label: 'Dog Water Bowl',
-    x: 424,
-    y: 624,
-    w: 64,
-    h: 52,
+    x: 396,
+    y: 632,
+    w: 58,
+    h: 48,
     solid: false,
     defaultActive: false,
   },
