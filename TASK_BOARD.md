@@ -16,7 +16,7 @@
 | S1-4 | `ui-ux-artist` | Render soft 2D illustrated Crumb & Cup yard in `renderer.ts` + clean React shell & HUD/controls legend in `src/ui/` | Coffee cart, bakery corner, 3 picnic tables, potted plants, dog water bowl, warm shadows, Smart Highlight glow, and 2 distinct cozy characters rendered (zero grey boxes) | DONE |
 | S1-5 | `audio-juice-designer` | Add gentle Web Audio feedback for sandbox interactions + ambient cozy particles (steam, leaves, sparkle) | Soft Web Audio tones on pickup/drop/action with mute toggle; gentle floating leaves & subtle steam particles | DONE |
 | S1-6 | `code-reviewer` | Audit Sprint 1 code for strict TypeScript, 60 FPS loop hygiene, and logic/render separation | Zero `any`, zero DOM imports in `engine.ts`, clean review sign-off | DONE |
-| S1-7 | `qa-engineer` | Run `typecheck`, `test`, `build`, test live in built-in browser with screenshot, push and verify CI green | Zero console errors, screenshot captured, GitHub Actions CI passes green | IN_PROGRESS |
+| S1-7 | `qa-engineer` | Run `typecheck`, `test`, `build`, test live in built-in browser with screenshot, push and verify CI green | Zero console errors, screenshot captured, GitHub Actions CI passes green | DONE |
 
 ---
 
