@@ -1,0 +1,255 @@
+.app-shell {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 35%, #46352c 0%, #2a1f19 100%);
+  overflow: hidden;
+}
+
+.stage-frame {
+  position: relative;
+  width: min(100vw, calc(100vh * (1280 / 760)));
+  height: min(100vh, calc(100vw * (760 / 1280)));
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(18, 12, 8, 0.55);
+  border: 3px solid rgba(250, 243, 232, 0.22);
+  background: #a8c3a0;
+}
+
+.game-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Top HUD Bar */
+.hud-top {
+  position: absolute;
+  top: 12px;
+  left: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.hud-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.hud-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(255, 251, 242, 0.94);
+  color: #3b2a22;
+  border: 2px solid #3b2a22;
+  box-shadow: 0 3px 0 rgba(59, 42, 34, 0.22);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.brand-pill {
+  font-family: 'Fredoka', 'Nunito', sans-serif;
+  font-size: 15px;
+  letter-spacing: 0.2px;
+  background: #faf3e8;
+}
+
+.brand-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #d97b59;
+  border: 1.5px solid #3b2a22;
+}
+
+.status-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.status-badge.open {
+  background: #d7e8d2;
+  color: #2f5741;
+}
+
+.status-badge.closed {
+  background: #f4d6ca;
+  color: #8b3b24;
+}
+
+.hud-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  background: #fffbf2;
+  color: #3b2a22;
+  border: 2px solid #3b2a22;
+  box-shadow: 0 3px 0 rgba(59, 42, 34, 0.22);
+  font-size: 13px;
+  font-weight: 700;
+  transition: transform 0.1s ease, background-color 0.15s ease;
+}
+
+.hud-btn:hover {
+  background: #faf0de;
+  transform: translateY(-1px);
+}
+
+.hud-btn:active {
+  transform: translateY(1px);
+}
+
+/* Bottom Controls & Cozy Hint Bar */
+.hud-bottom {
+  position: absolute;
+  bottom: 12px;
+  left: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.hint-pill {
+  padding: 6px 14px;
+  border-radius: 12px;
+  background: rgba(255, 251, 242, 0.92);
+  border: 2px solid rgba(59, 42, 34, 0.78);
+  color: #3b2a22;
+  font-size: 12.5px;
+  font-weight: 600;
+  max-width: 48%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.controls-pill {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 14px;
+  border-radius: 12px;
+  background: rgba(255, 251, 242, 0.92);
+  border: 2px solid rgba(59, 42, 34, 0.78);
+  font-size: 12px;
+  font-weight: 600;
+  color: #3b2a22;
+}
+
+.player-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tag-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid #3b2a22;
+}
+
+.tag-swatch.p1 {
+  background: #d97b59;
+}
+
+.tag-swatch.p2 {
+  background: #5e8c7a;
+}
+
+/* Settings Modal */
+.modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(43, 30, 23, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 20;
+}
+
+.settings-card {
+  width: min(440px, 100%);
+  background: #fffbf2;
+  border: 3px solid #3b2a22;
+  border-radius: 22px;
+  padding: 22px 24px;
+  box-shadow: 0 18px 40px rgba(32, 20, 14, 0.35);
+  color: #3b2a22;
+}
+
+.settings-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.settings-title {
+  margin: 0;
+  font-family: 'Fredoka', 'Nunito', sans-serif;
+  font-size: 21px;
+}
+
+.settings-section {
+  margin-bottom: 16px;
+}
+
+.settings-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.duration-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.duration-option {
+  padding: 9px 8px;
+  border-radius: 12px;
+  border: 2px solid #3b2a22;
+  background: #faf3e8;
+  color: #3b2a22;
+  font-size: 12.5px;
+  font-weight: 700;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+}
+
+.duration-option.active {
+  background: #d97b59;
+  color: #fffbf2;
+}
+
+.controls-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  line-height: 1.65;
+}

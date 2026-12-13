@@ -1,0 +1,61 @@
+# TASK_BOARD.md — Crumb & Cup Sprint Board
+
+> Managed by `project-manager`. Status values: `TODO` | `IN_PROGRESS` | `REVIEW` | `DONE`.
+> **Iron Rule:** No Sprint is marked `DONE` until `code-reviewer` approves, `qa-engineer` verifies live in-browser + unit tests, and GitHub Actions CI (plus any Deployment) is green after `git push`.
+
+---
+
+## Sprint 1 — Playable Cozy Sandbox (Milestone 1)
+**Goal:** A warm, illustrated 2D yard for **Crumb & Cup** with 2 smooth local co-op players (Keyboard + Gamepad API), station collision/layout, and Pickup/Drop + Action interactions with Smart Highlight.
+
+| ID | Agent | Task | Definition of Done | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| S1-1 | `project-manager` | Initialize repo, CI workflow, `AGENTS.md`, `.agents/agents/`, and `TASK_BOARD.md` | GitHub repo `crumb-and-cup` exists, `.github/workflows/ci.yml` committed, 7 agent files & board ready | DONE |
+| S1-2 | `game-designer` | Define core types, Cozy palette, yard layout, station metadata, and `DAY_DURATION_OPTIONS` (`[480, 600, 720]`, default `480`) | `src/game/types.ts` and `src/game/config.ts` cover all Milestone 1 stations, 2 players, and balance constants | DONE |
+| S1-3 | `game-developer` | Scaffold Vite+React+TS+Vitest app and build pure `engine.ts` + unified `input.ts` (Keyboard + Gamepad API) | 2 players move in 8 directions, collide cleanly with yard bounds/stations, interact (`E`/`Space`, `Enter`/`RShift`, `Q`, `/`/`RCtrl`, Gamepad A/X) with Smart Snap; unit tests pass | DONE |
+| S1-4 | `ui-ux-artist` | Render soft 2D illustrated Crumb & Cup yard in `renderer.ts` + clean React shell & HUD/controls legend in `src/ui/` | Coffee cart, bakery corner, 3 picnic tables, potted plants, dog water bowl, warm shadows, Smart Highlight glow, and 2 distinct cozy characters rendered (zero grey boxes) | DONE |
+| S1-5 | `audio-juice-designer` | Add gentle Web Audio feedback for sandbox interactions + ambient cozy particles (steam, leaves, sparkle) | Soft Web Audio tones on pickup/drop/action with mute toggle; gentle floating leaves & subtle steam particles | DONE |
+| S1-6 | `code-reviewer` | Audit Sprint 1 code for strict TypeScript, 60 FPS loop hygiene, and logic/render separation | Zero `any`, zero DOM imports in `engine.ts`, clean review sign-off | DONE |
+| S1-7 | `qa-engineer` | Run `typecheck`, `test`, `build`, test live in built-in browser with screenshot, push and verify CI green | Zero console errors, screenshot captured, GitHub Actions CI passes green | IN_PROGRESS |
+
+---
+
+## Sprint 2 — Coffee & Bakery Core Loop (Milestone 2)
+**Goal:** Full preparation of all 4 MVP menu items (Espresso, Latte/Hafuch, Croissant batch of 4, Sourdough loaf), warm pastry display case, and zero-stress customer orders with tips & Cozy Hearts.
+
+| ID | Agent | Task | Definition of Done | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| S2-1 | `game-designer` | Finalize 4 MVP recipe timings, prices, warm-from-oven 45s window, and tip/heart formulas in `config.ts` | Balanced zero-stress parameters documented & exported | TODO |
+| S2-2 | `game-developer` | Implement station state machines (grinder, espresso, frother, dough bench, stone oven, display case, sink) + customer AI & order serving | All 4 items craftable end-to-end; pastries cool gently instead of burning; customers order, eat, tip, and leave empty cups | TODO |
+| S2-3 | `ui-ux-artist` | Render order bubbles, station progress arcs, warm pastry glow, carried items, and updated HUD (coins, hearts) | All recipes & states visually clear at a glance | TODO |
+| S2-4 | `audio-juice-designer` | Add brewing hiss, milk froth, oven bell chime, soft serve pop, and coin chime + heart/steam bursts | Audio & particles trigger cleanly on recipe events | TODO |
+| S2-5 | `code-reviewer` | Audit state machine edge cases, co-op handoff on counter, and performance | Clean review sign-off | TODO |
+| S2-6 | `qa-engineer` | Unit-test full recipe & order loops, live browser E2E test + CI verification | All tests & CI green | TODO |
+
+---
+
+## Sprint 3 — Full Day Cycle (`07:00–19:00`) & Cozy Atmosphere (Milestone 3)
+**Goal:** Full day clock with 8/10/12 min settings switch, dynamic golden-hour lighting + automatic string lights at 17:30, dog visitors with water bowl & petting, plant watering, and Open/Closed early-close sign.
+
+| ID | Agent | Task | Definition of Done | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| S3-1 | `game-designer` | Define 4 time-of-day customer waves (`07:00–11:00`, `11:00–15:00`, `15:00–17:30`, `17:30–19:00`) and dog/plant heart bonuses | Wave tables & bonuses in `config.ts` | TODO |
+| S3-2 | `game-developer` | Implement day clock (`480/600/720s`), Open/Closed sign, dog companions, water bowl & plant watering mechanics | Day progresses cleanly and pauses at 19:00 | TODO |
+| S3-3 | `ui-ux-artist` | Add Settings modal (8/10/12 min toggle, audio mute), dynamic daylight/sunset lighting, and 17:30 glowing string lights | Lighting transitions smoothly; string lights turn on at 17:30 | TODO |
+| S3-4 | `audio-juice-designer` | Add morning birdsong ambiance, watering splash, happy dog bark/heart particles, and garland twinkle | Ambient & interaction juice polished | TODO |
+| S3-5 | `code-reviewer` | Audit lighting perf, clock precision, and settings state persistence | Clean review sign-off | TODO |
+| S3-6 | `qa-engineer` | Verify 8/10/12 min settings, 17:30 lights, dog/plant loops in browser + CI green | All tests & CI green | TODO |
+
+---
+
+## Sprint 4 — End-of-Day, Upgrades, Yard Decor & Save (Milestone 4)
+**Goal:** Relaxed timer-free end-of-day summary, upgrade & decor shop, free yard furniture placement mode, and automatic `localStorage` persistence.
+
+| ID | Agent | Task | Definition of Done | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| S4-1 | `game-designer` | Balance upgrade catalog (faster grinder, bigger oven, extra picnic table, potted plants, umbrellas) & prices | Upgrade definitions in `config.ts` | TODO |
+| S4-2 | `game-developer` | Implement upgrade effects, yard decor move/place mode, and `localStorage` save/load | Progress, coins, day-length preference, and yard layout persist across reloads | TODO |
+| S4-3 | `ui-ux-artist` | Build cozy End-of-Day summary card, Upgrade Shop modal, and Decor Mode overlay | Clear, warm paper-style React UI | TODO |
+| S4-4 | `audio-juice-designer` | Add end-of-day celebration chime, purchase sound, and furniture placement thump/sparkles | Cozy polish complete | TODO |
+| S4-5 | `code-reviewer` | Final architecture, accessibility, and persistence safety review | Clean review sign-off | TODO |
+| S4-6 | `qa-engineer` | Full regression test (day cycle → summary → buy upgrade → move table → reload), browser verification & CI green | All tests & CI green | TODO |
