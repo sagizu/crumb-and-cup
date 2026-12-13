@@ -39,12 +39,12 @@
 
 | ID | Agent | Task | Definition of Done | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| S2-1 | `game-designer` | Finalize 4 MVP recipe timings, prices, warm-from-oven 45s window, and tip/heart formulas in `config.ts` | Balanced zero-stress parameters documented & exported | TODO |
-| S2-2 | `game-developer` | Implement station state machines (grinder, espresso, frother, dough bench, stone oven, display case, sink) + customer AI & order serving | All 4 items craftable end-to-end; pastries cool gently instead of burning; customers order, eat, tip, and leave empty cups | TODO |
-| S2-3 | `ui-ux-artist` | Render order bubbles, station progress arcs, warm pastry glow, carried items, and updated HUD (coins, hearts) | All recipes & states visually clear at a glance | TODO |
-| S2-4 | `audio-juice-designer` | Add brewing hiss, milk froth, oven bell chime, soft serve pop, and coin chime + heart/steam bursts | Audio & particles trigger cleanly on recipe events | TODO |
-| S2-5 | `code-reviewer` | Audit state machine edge cases, co-op handoff on counter, and performance | Clean review sign-off | TODO |
-| S2-6 | `qa-engineer` | Unit-test full recipe & order loops, live browser E2E test + CI verification | All tests & CI green | TODO |
+| S2-1 | `game-designer` | Finalize 4 MVP recipe timings, prices, warm-from-oven 45s window, and tip/heart formulas in `config.ts` | Balanced zero-stress parameters documented & exported | DONE |
+| S2-2 | `game-developer` | Implement station state machines (grinder, espresso, frother, dough bench, stone oven, display case, sink) + customer AI & order serving | All 4 items craftable end-to-end; pastries cool gently instead of burning; customers order, eat, tip, and leave empty cups | DONE |
+| S2-3 | `ui-ux-artist` | Render order bubbles, station progress arcs, warm pastry glow, carried items, and updated HUD (coins, hearts) | All recipes & states visually clear at a glance | DONE |
+| S2-4 | `audio-juice-designer` | Add brewing hiss, milk froth, oven bell chime, soft serve pop, and coin chime + heart/steam bursts | Audio & particles trigger cleanly on recipe events | DONE |
+| S2-5 | `code-reviewer` | Audit state machine edge cases, co-op handoff on counter, and performance | Clean review sign-off | DONE |
+| S2-6 | `qa-engineer` | Unit-test full recipe & order loops, live browser E2E test + CI verification | All tests & CI green | DONE |
 
 ---
 

@@ -4,14 +4,19 @@ import {
   createAwningTexture,
   createGrassTexture,
   createGravelTexture,
+  createOrderBubbleTexture,
+  createProgressRingTexture,
   createSignTexture,
   createTerracottaTexture,
   createWoodTexture,
+  type ProgressRingTexture,
 } from './textures';
 import type {
+  CustomerState,
   GameState,
   HeldItem,
   ItemKind,
+  MenuItemKind,
   PlayerState,
   StationState,
 } from './types';
@@ -34,9 +39,13 @@ function toSize(px: number): number {
 interface StationRig {
   root: THREE.Group;
   itemAnchor: THREE.Group;
+  displayAnchor?: THREE.Group;
   highlightMesh: THREE.Mesh;
   highlightMat: THREE.MeshBasicMaterial;
+  progressSprite?: THREE.Sprite;
+  progressRing?: ProgressRingTexture;
   currentItemKey: string | null;
+  currentDisplayKey: string;
   baseY: number;
   // Station-specific dynamic handles
   flowersGroup?: THREE.Group;
@@ -50,6 +59,15 @@ interface PlayerRig {
   bodyGroup: THREE.Group;
   heldAnchor: THREE.Group;
   currentItemKey: string | null;
+}
+
+interface CustomerRig {
+  root: THREE.Group;
+  bodyGroup: THREE.Group;
+  bubbleSprite: THREE.Sprite;
+  bubbleMat: THREE.SpriteMaterial;
+  currentBubbleKey: MenuItemKind | 'happy' | null;
+  ownedMaterials: THREE.Material[];
 }
 
 interface ParticleSlot {
@@ -72,6 +90,8 @@ export class CrumbAndCupRenderer {
 
   private readonly stationRigs = new Map<string, StationRig>();
   private readonly playerRigs: PlayerRig[] = [];
+  private readonly customerRigs = new Map<number, CustomerRig>();
+  private readonly activeCustomerIds = new Set<number>();
   private readonly particleSlots: ParticleSlot[] = [];
   private readonly garlandBulbs: THREE.MeshStandardMaterial[] = [];
   private readonly treeCanopies: { group: THREE.Group; phase: number }[] = [];
@@ -79,9 +99,19 @@ export class CrumbAndCupRenderer {
   private ovenLight: THREE.PointLight | null = null;
   private openSignTexOpen: THREE.CanvasTexture;
   private openSignTexClosed: THREE.CanvasTexture;
+  private readonly orderBubbleTextures: Record<MenuItemKind | 'happy', THREE.CanvasTexture>;
 
-  // Shared item materials & geometries for zero-allocation updates
+  // Shared materials & geometries for zero-allocation updates
   private readonly itemMaterials: Record<string, THREE.MeshStandardMaterial> = {};
+  private readonly warmAuraMat: THREE.MeshBasicMaterial;
+  private readonly customerGeoms: {
+    torso: THREE.CylinderGeometry;
+    head: THREE.SphereGeometry;
+    hair: THREE.SphereGeometry;
+    eye: THREE.SphereGeometry;
+    arm: THREE.CapsuleGeometry;
+    shoe: THREE.SphereGeometry;
+  };
   private readonly particleGeoms: {
     sphere: THREE.SphereGeometry;
     leaf: THREE.BoxGeometry;
@@ -115,6 +145,35 @@ export class CrumbAndCupRenderer {
     this.openSignTexClosed = this.trackTex(
       createSignTexture('CLOSED', '#A65239', '#FFFBF2', 'See you soon!'),
     );
+
+    this.orderBubbleTextures = {
+      espresso_cup: this.trackTex(createOrderBubbleTexture('espresso_cup')),
+      latte_cup: this.trackTex(createOrderBubbleTexture('latte_cup')),
+      croissant: this.trackTex(createOrderBubbleTexture('croissant')),
+      sourdough_loaf: this.trackTex(createOrderBubbleTexture('sourdough_loaf')),
+      happy: this.trackTex(createOrderBubbleTexture('happy')),
+    };
+
+    this.warmAuraMat = this.trackMat(
+      new THREE.MeshBasicMaterial({
+        color: '#F5BA58',
+        transparent: true,
+        opacity: 0.42,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+
+    this.customerGeoms = {
+      torso: this.trackGeom(new THREE.CylinderGeometry(0.26, 0.34, 0.66, 14)),
+      head: this.trackGeom(new THREE.SphereGeometry(0.34, 16, 14)),
+      hair: this.trackGeom(
+        new THREE.SphereGeometry(0.355, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.58),
+      ),
+      eye: this.trackGeom(new THREE.SphereGeometry(0.042, 8, 8)),
+      arm: this.trackGeom(new THREE.CapsuleGeometry(0.09, 0.22, 6, 8)),
+      shoe: this.trackGeom(new THREE.SphereGeometry(0.13, 8, 8)),
+    };
 
     this.particleGeoms = {
       sphere: this.trackGeom(new THREE.SphereGeometry(0.16, 10, 10)),
@@ -157,8 +216,20 @@ export class CrumbAndCupRenderer {
     this.itemMaterials.latte = this.trackMat(
       new THREE.MeshStandardMaterial({ color: '#C99568', roughness: 0.38 }),
     );
+    this.itemMaterials.foam = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#FFF9F0', roughness: 0.5 }),
+    );
     this.itemMaterials.beans = this.trackMat(
       new THREE.MeshStandardMaterial({ color: '#5A3520', roughness: 0.65 }),
+    );
+    this.itemMaterials.steel = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#DCE3E6', metalness: 0.6, roughness: 0.28 }),
+    );
+    this.itemMaterials.trayWood = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#B58354', roughness: 0.78 }),
+    );
+    this.itemMaterials.dough = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#F2DFC2', roughness: 0.85 }),
     );
     this.itemMaterials.croissant = this.trackMat(
       new THREE.MeshStandardMaterial({ color: '#E2A052', roughness: 0.58 }),
@@ -169,14 +240,15 @@ export class CrumbAndCupRenderer {
     this.itemMaterials.flour = this.trackMat(
       new THREE.MeshStandardMaterial({ color: '#FAF2E4', roughness: 0.9 }),
     );
+    this.itemMaterials.eye = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#2F1F18', roughness: 0.3 }),
+    );
   }
 
   private buildLighting(): void {
-    // Soft warm daylight hemisphere
     const hemi = new THREE.HemisphereLight('#FFF7E8', '#7C9B6E', 0.9);
     this.scene.add(hemi);
 
-    // Warm golden morning sun casting soft shadows
     const sun = new THREE.DirectionalLight('#FFF0D4', 1.55);
     sun.position.set(14, 24, 13);
     sun.castShadow = true;
@@ -193,7 +265,6 @@ export class CrumbAndCupRenderer {
     sun.shadow.radius = 3.2;
     this.scene.add(sun);
 
-    // Gentle warm sky-bounce fill light from opposite side
     const fill = new THREE.DirectionalLight('#FFE5C8', 0.36);
     fill.position.set(-14, 11, -10);
     this.scene.add(fill);
@@ -204,7 +275,6 @@ export class CrumbAndCupRenderer {
     const gravelTex = this.trackTex(createGravelTexture());
     const fenceWoodTex = this.trackTex(createWoodTexture('#C59567', '#9A6C41', 4));
 
-    // Expansive lush lawn plane
     const lawn = new THREE.Mesh(
       this.trackGeom(new THREE.PlaneGeometry(66, 48)),
       this.trackMat(new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.94 })),
@@ -213,7 +283,6 @@ export class CrumbAndCupRenderer {
     lawn.receiveShadow = true;
     this.scene.add(lawn);
 
-    // Warm gravel courtyard around the central coffee cart & front terrace
     const gravelMat = this.trackMat(
       new THREE.MeshStandardMaterial({ map: gravelTex, roughness: 0.92 }),
     );
@@ -239,12 +308,9 @@ export class CrumbAndCupRenderer {
       this.scene.add(pad);
     };
 
-    // Main courtyard pad around the unified cart
     addGravelPad(0, -3.2, 23.6, 8.2);
-    // Front welcoming terrace leading toward picnic tables
     addGravelPad(0, 2.2, 8.6, 4.4);
 
-    // Rounded stepping stones leading to left & right picnic tables
     const stoneGeom = this.trackGeom(new THREE.CylinderGeometry(0.75, 0.82, 0.08, 16));
     const stonePositions: [number, number, number][] = [
       [-5.4, 0.03, 2.1],
@@ -261,14 +327,12 @@ export class CrumbAndCupRenderer {
       this.scene.add(stone);
     }
 
-    // Wooden garden fence along the north & side edges
     const fenceMat = this.trackMat(
       new THREE.MeshStandardMaterial({ map: fenceWoodTex, roughness: 0.8 }),
     );
     const postGeom = this.trackGeom(new THREE.BoxGeometry(0.28, 1.15, 0.28));
     const northZ = -8.4;
 
-    // Horizontal rails along north fence
     for (const ry of [0.35, 0.82]) {
       const rail = new THREE.Mesh(
         this.trackGeom(new THREE.BoxGeometry(30.4, 0.14, 0.12)),
@@ -317,7 +381,6 @@ export class CrumbAndCupRenderer {
       }),
     );
 
-    // 1. Elevated wooden caravan deck floor
     const deck = new THREE.Mesh(
       this.trackGeom(new THREE.BoxGeometry(cw + 0.5, 0.22, cd + 0.4)),
       oakMat,
@@ -327,7 +390,6 @@ export class CrumbAndCupRenderer {
     deck.receiveShadow = true;
     cartGroup.add(deck);
 
-    // Timber base skirt trim
     const trim = new THREE.Mesh(
       this.trackGeom(new THREE.BoxGeometry(cw + 0.62, 0.1, cd + 0.52)),
       darkOakMat,
@@ -336,7 +398,6 @@ export class CrumbAndCupRenderer {
     trim.receiveShadow = true;
     cartGroup.add(trim);
 
-    // 2. Caravan back wall (warm cream siding + lower oak wainscot)
     const backZ = cz - cd * 0.5 - 0.08;
     const backWainscot = new THREE.Mesh(
       this.trackGeom(new THREE.BoxGeometry(cw + 0.3, 1.15, 0.24)),
@@ -356,7 +417,6 @@ export class CrumbAndCupRenderer {
     backUpper.receiveShadow = true;
     cartGroup.add(backUpper);
 
-    // Charming framed wooden shelf + chalkboard menu accent on the back wall
     const backShelf = new THREE.Mesh(
       this.trackGeom(new THREE.BoxGeometry(5.6, 0.1, 0.36)),
       darkOakMat,
@@ -365,7 +425,6 @@ export class CrumbAndCupRenderer {
     backShelf.castShadow = true;
     cartGroup.add(backShelf);
 
-    // Little decorative coffee jars on the back shelf
     const jarGeom = this.trackGeom(new THREE.CylinderGeometry(0.14, 0.14, 0.34, 12));
     for (let i = 0; i < 4; i += 1) {
       const jar = new THREE.Mesh(
@@ -377,7 +436,6 @@ export class CrumbAndCupRenderer {
       cartGroup.add(jar);
     }
 
-    // 3. Back timber roof posts (front & sides stay WIDE OPEN so players, serving counter, and glass display are 100% unobstructed!)
     const postGeom = this.trackGeom(new THREE.BoxGeometry(0.24, 3.0, 0.24));
     const postCoords: [number, number][] = [
       [cx - cw * 0.5 - 0.06, backZ],
@@ -393,7 +451,6 @@ export class CrumbAndCupRenderer {
       cartGroup.add(post);
     }
 
-    // Back fascia header beam supporting the striped awning & signboard
     const backBeam = new THREE.Mesh(
       this.trackGeom(new THREE.BoxGeometry(cw + 0.5, 0.3, 0.28)),
       darkOakMat,
@@ -402,7 +459,6 @@ export class CrumbAndCupRenderer {
     backBeam.castShadow = true;
     cartGroup.add(backBeam);
 
-    // 4. Sloped Striped Fabric Awning mounted along the back wall (projects forward gracefully without blocking players or front counter!)
     const awningSlope = new THREE.Mesh(
       this.trackGeom(new THREE.BoxGeometry(cw + 0.7, 0.08, 1.55)),
       awningMat,
@@ -413,7 +469,6 @@ export class CrumbAndCupRenderer {
     awningSlope.receiveShadow = true;
     cartGroup.add(awningSlope);
 
-    // Scalloped front hem on the awning
     const valance = new THREE.Mesh(
       this.trackGeom(new THREE.BoxGeometry(cw + 0.7, 0.28, 0.06)),
       awningMat,
@@ -422,7 +477,6 @@ export class CrumbAndCupRenderer {
     valance.castShadow = true;
     cartGroup.add(valance);
 
-    // 5. "Crumb & Cup" Signboard mounted proudly above the back awning
     const signFrame = new THREE.Mesh(
       this.trackGeom(new THREE.BoxGeometry(5.4, 1.15, 0.16)),
       darkOakMat,
@@ -438,7 +492,6 @@ export class CrumbAndCupRenderer {
     signFace.position.set(cx, 3.68, backZ + 0.15);
     cartGroup.add(signFace);
 
-    // 6. Vintage wooden cart wheels tucked subtly under the front-outer corners
     const wheelGeom = this.trackGeom(new THREE.CylinderGeometry(0.45, 0.45, 0.16, 18));
     wheelGeom.rotateZ(Math.PI * 0.5);
     for (const wx of [cx - cw * 0.5 - 0.34, cx + cw * 0.5 + 0.34]) {
@@ -499,7 +552,6 @@ export class CrumbAndCupRenderer {
       this.treeCanopies.push({ group: canopy, phase });
     };
 
-    // Lush trees framing the cozy yard
     addTree(-13.8, -6.2, 1.15, 0);
     addTree(14.0, -5.8, 1.2, 1.3);
     addTree(-14.6, 5.2, 1.05, 2.4);
@@ -507,7 +559,6 @@ export class CrumbAndCupRenderer {
     addTree(-11.2, -8.2, 0.88, 4.9);
     addTree(11.4, -8.1, 0.92, 5.6);
 
-    // Decorative terracotta potted shrubs near the garden corners
     const clayMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         map: this.trackTex(createTerracottaTexture()),
@@ -538,12 +589,7 @@ export class CrumbAndCupRenderer {
       this.scene.add(bush);
     }
 
-    // Cozy String Lights (Garlands) draped from the Cart awning corners to the side yard trees!
-    const cartLeftCorner = new THREE.Vector3(
-      toX(CART_BOUNDS.x),
-      2.95,
-      toZ(CART_BOUNDS.y),
-    );
+    const cartLeftCorner = new THREE.Vector3(toX(CART_BOUNDS.x), 2.95, toZ(CART_BOUNDS.y));
     const cartRightCorner = new THREE.Vector3(
       toX(CART_BOUNDS.x + CART_BOUNDS.w),
       2.95,
@@ -562,7 +608,7 @@ export class CrumbAndCupRenderer {
     bulbCount: number,
   ): void {
     const mid = start.clone().lerp(end, 0.5);
-    mid.y -= 0.75; // gentle catenary sag
+    mid.y -= 0.75;
 
     const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
     const cord = new THREE.Mesh(
@@ -617,11 +663,21 @@ export class CrumbAndCupRenderer {
       new THREE.MeshStandardMaterial({
         color: '#E8F7F7',
         transparent: true,
-        opacity: 0.38,
+        opacity: 0.34,
         roughness: 0.12,
         metalness: 0.1,
+        depthWrite: false,
       }),
     );
+
+    const progressCapable = new Set([
+      'grinder',
+      'espresso',
+      'frother',
+      'dough_bench',
+      'stone_oven',
+      'sink',
+    ]);
 
     for (const station of stations) {
       const root = new THREE.Group();
@@ -646,9 +702,12 @@ export class CrumbAndCupRenderer {
       const itemAnchor = new THREE.Group();
       itemAnchor.position.set(0, 1.15, 0);
 
+      let displayAnchor: THREE.Group | undefined;
       let flowersGroup: THREE.Group | undefined;
       let waterDisc: THREE.Mesh | undefined;
       let signBoardMat: THREE.MeshStandardMaterial | undefined;
+      let progressSprite: THREE.Sprite | undefined;
+      let progressRing: ProgressRingTexture | undefined;
 
       const addCabinet = (h = 1.0, topMat: THREE.Material = marbleMat) => {
         const body = new THREE.Mesh(
@@ -688,7 +747,7 @@ export class CrumbAndCupRenderer {
           hopper.position.set(0, 1.78, 0);
           hopper.castShadow = true;
           root.add(hopper);
-          itemAnchor.position.y = 1.15;
+          itemAnchor.position.set(0, 1.12, 0.52);
           break;
         }
 
@@ -717,7 +776,7 @@ export class CrumbAndCupRenderer {
             head.position.set(gx, 1.42, 0.42);
             root.add(head);
           }
-          itemAnchor.position.set(0, 1.24, 0.4);
+          itemAnchor.position.set(0, 1.18, 0.44);
           break;
         }
 
@@ -738,7 +797,7 @@ export class CrumbAndCupRenderer {
           pitcher.position.set(0.35, 1.26, 0.12);
           pitcher.castShadow = true;
           root.add(pitcher);
-          itemAnchor.position.y = 1.15;
+          itemAnchor.position.set(0.35, 1.12, 0.46);
           break;
         }
 
@@ -759,15 +818,16 @@ export class CrumbAndCupRenderer {
           roller.position.set(0.55, 1.12, 0.12);
           roller.castShadow = true;
           root.add(roller);
-          itemAnchor.position.set(-0.35, 1.12, 0);
+          itemAnchor.position.set(-0.25, 1.12, 0.08);
           break;
         }
 
         case 'stone_oven': {
           addCabinet(0.88, darkOakMat);
-          // Warm domed terracotta pastry oven
           const dome = new THREE.Mesh(
-            this.trackGeom(new THREE.SphereGeometry(1.05, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.58)),
+            this.trackGeom(
+              new THREE.SphereGeometry(1.05, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.58),
+            ),
             terracottaMat,
           );
           dome.scale.set(1.08, 0.92, 0.85);
@@ -776,7 +836,6 @@ export class CrumbAndCupRenderer {
           dome.receiveShadow = true;
           root.add(dome);
 
-          // Glowing warm orange hearth interior
           const hearth = new THREE.Mesh(
             this.trackGeom(new THREE.BoxGeometry(0.95, 0.46, 0.25)),
             this.trackMat(
@@ -791,7 +850,6 @@ export class CrumbAndCupRenderer {
           hearth.position.set(0, 1.18, 0.66);
           root.add(hearth);
 
-          // Chimney pipe
           const chimney = new THREE.Mesh(
             this.trackGeom(new THREE.CylinderGeometry(0.16, 0.2, 0.85, 10)),
             darkOakMat,
@@ -800,13 +858,12 @@ export class CrumbAndCupRenderer {
           chimney.castShadow = true;
           root.add(chimney);
 
-          // Real warm point light radiating from the oven!
           const ovenLight = new THREE.PointLight('#FF9838', 2.4, 6.2, 1.6);
           ovenLight.position.set(0, 1.35, 1.05);
           root.add(ovenLight);
           this.ovenLight = ovenLight;
 
-          itemAnchor.position.set(0, 1.12, 0.85);
+          itemAnchor.position.set(0, 1.1, 0.92);
           break;
         }
 
@@ -843,7 +900,10 @@ export class CrumbAndCupRenderer {
 
         case 'display_case': {
           addCabinet(0.95, oakMat);
-          // Glass pastry display hood
+          displayAnchor = new THREE.Group();
+          displayAnchor.position.set(0, 1.05, 0);
+          root.add(displayAnchor);
+
           const hood = new THREE.Mesh(
             this.trackGeom(new THREE.BoxGeometry(sw * 0.9, 0.72, sd * 0.82)),
             glassMat,
@@ -851,7 +911,6 @@ export class CrumbAndCupRenderer {
           hood.position.set(0, 1.38, 0);
           root.add(hood);
 
-          // Wooden top frame trim on glass case
           const topBar = new THREE.Mesh(
             this.trackGeom(new THREE.BoxGeometry(sw * 0.92, 0.07, sd * 0.84)),
             darkOakMat,
@@ -864,7 +923,6 @@ export class CrumbAndCupRenderer {
         }
 
         case 'open_sign': {
-          // Wooden A-frame chalkboard sign
           const legGeom = this.trackGeom(new THREE.BoxGeometry(0.1, 1.25, 0.1));
           for (const lx of [-0.52, 0.52]) {
             const leg = new THREE.Mesh(legGeom, darkOakMat);
@@ -891,7 +949,6 @@ export class CrumbAndCupRenderer {
         }
 
         case 'picnic_table': {
-          // Real 3D wooden picnic table with legs, benches & cream runner
           const tableTop = new THREE.Mesh(
             this.trackGeom(new THREE.BoxGeometry(sw, 0.14, sd * 0.52)),
             oakMat,
@@ -909,7 +966,6 @@ export class CrumbAndCupRenderer {
           runner.receiveShadow = true;
           root.add(runner);
 
-          // Benches (north & south)
           for (const bz of [-sd * 0.42, sd * 0.42]) {
             const bench = new THREE.Mesh(
               this.trackGeom(new THREE.BoxGeometry(sw * 0.86, 0.1, 0.42)),
@@ -921,7 +977,6 @@ export class CrumbAndCupRenderer {
             root.add(bench);
           }
 
-          // Legs
           const legGeom = this.trackGeom(new THREE.BoxGeometry(0.14, 0.88, 0.14));
           for (const lx of [-sw * 0.34, sw * 0.34]) {
             for (const lz of [-sd * 0.36, sd * 0.36]) {
@@ -969,7 +1024,6 @@ export class CrumbAndCupRenderer {
             root.add(bush);
           }
 
-          // Blossoms revealed once watered
           flowersGroup = new THREE.Group();
           const flowerColors = ['#F7D060', '#F08C8C', '#FFFBF2', '#F7B060'];
           const flowerCoords: [number, number, number][] = [
@@ -1024,7 +1078,23 @@ export class CrumbAndCupRenderer {
         }
       }
 
-      // Soft Glowing Smart Highlight pad on the ground/deck around the station
+      if (progressCapable.has(station.kind)) {
+        progressRing = createProgressRingTexture();
+        this.trackTex(progressRing.texture);
+        const spriteMat = this.trackMat(
+          new THREE.SpriteMaterial({
+            map: progressRing.texture,
+            transparent: true,
+            depthTest: false,
+          }),
+        );
+        progressSprite = new THREE.Sprite(spriteMat);
+        progressSprite.position.set(0, 2.55, 0.35);
+        progressSprite.scale.set(1.15, 1.15, 1);
+        progressSprite.visible = false;
+        root.add(progressSprite);
+      }
+
       const highlightMat = this.trackMat(
         new THREE.MeshBasicMaterial({
           color: '#F2C166',
@@ -1049,9 +1119,13 @@ export class CrumbAndCupRenderer {
       const rig: StationRig = {
         root,
         itemAnchor,
+        displayAnchor,
         highlightMesh,
         highlightMat,
+        progressSprite,
+        progressRing,
         currentItemKey: null,
+        currentDisplayKey: '',
         baseY,
         flowersGroup,
         waterDisc,
@@ -1059,6 +1133,7 @@ export class CrumbAndCupRenderer {
         lastActiveState: station.isActive,
       };
       this.syncItemMesh(rig, station.item);
+      this.syncDisplayStock(rig, station.displayStock);
       this.stationRigs.set(station.id, rig);
     }
   }
@@ -1069,9 +1144,6 @@ export class CrumbAndCupRenderer {
     );
     const shirtMat = this.trackMat(
       new THREE.MeshStandardMaterial({ color: '#FAF3E8', roughness: 0.78 }),
-    );
-    const eyeMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: '#2F1F18', roughness: 0.3 }),
     );
     const cheekMat = this.trackMat(
       new THREE.MeshStandardMaterial({ color: '#EC9A96', roughness: 0.7 }),
@@ -1091,7 +1163,6 @@ export class CrumbAndCupRenderer {
         }),
       );
 
-      // Subtle cozy ground ring so P1 (terracotta) and P2 (sage-teal) are instantly clear without ugly text labels
       const ring = new THREE.Mesh(
         this.trackGeom(new THREE.RingGeometry(0.42, 0.54, 24)),
         this.trackMat(
@@ -1108,7 +1179,6 @@ export class CrumbAndCupRenderer {
       ring.position.y = 0.04;
       root.add(ring);
 
-      // Little shoes
       const shoeGeom = this.trackGeom(new THREE.SphereGeometry(0.14, 10, 10));
       for (const sx of [-0.17, 0.17]) {
         const shoe = new THREE.Mesh(shoeGeom, hairMat);
@@ -1118,7 +1188,6 @@ export class CrumbAndCupRenderer {
         bodyGroup.add(shoe);
       }
 
-      // Cozy rounded torso (cream shirt + apron wrap)
       const torso = new THREE.Mesh(
         this.trackGeom(new THREE.CylinderGeometry(0.28, 0.36, 0.68, 16)),
         shirtMat,
@@ -1129,14 +1198,24 @@ export class CrumbAndCupRenderer {
       bodyGroup.add(torso);
 
       const apron = new THREE.Mesh(
-        this.trackGeom(new THREE.CylinderGeometry(0.3, 0.38, 0.52, 16, 1, false, -Math.PI * 0.55, Math.PI * 1.1)),
+        this.trackGeom(
+          new THREE.CylinderGeometry(
+            0.3,
+            0.38,
+            0.52,
+            16,
+            1,
+            false,
+            -Math.PI * 0.55,
+            Math.PI * 1.1,
+          ),
+        ),
         apronMat,
       );
       apron.position.set(0, 0.46, 0.02);
       apron.castShadow = true;
       bodyGroup.add(apron);
 
-      // Cute rounded arms
       const armGeom = this.trackGeom(new THREE.CapsuleGeometry(0.1, 0.24, 6, 10));
       for (const ax of [-0.36, 0.36]) {
         const arm = new THREE.Mesh(armGeom, shirtMat);
@@ -1146,7 +1225,6 @@ export class CrumbAndCupRenderer {
         bodyGroup.add(arm);
       }
 
-      // Head
       const head = new THREE.Mesh(
         this.trackGeom(new THREE.SphereGeometry(0.36, 18, 16)),
         skinMat,
@@ -1155,9 +1233,10 @@ export class CrumbAndCupRenderer {
       head.castShadow = true;
       bodyGroup.add(head);
 
-      // Hair / cozy cap silhouette
       const hair = new THREE.Mesh(
-        this.trackGeom(new THREE.SphereGeometry(0.375, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58)),
+        this.trackGeom(
+          new THREE.SphereGeometry(0.375, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58),
+        ),
         hairMat,
       );
       hair.position.set(0, 1.18, -0.02);
@@ -1165,7 +1244,6 @@ export class CrumbAndCupRenderer {
       bodyGroup.add(hair);
 
       if (player.id === 1) {
-        // Cozy top bun for Bari (P1)
         const bun = new THREE.Mesh(
           this.trackGeom(new THREE.SphereGeometry(0.16, 12, 12)),
           hairMat,
@@ -1174,7 +1252,6 @@ export class CrumbAndCupRenderer {
         bun.castShadow = true;
         bodyGroup.add(bun);
       } else {
-        // Cozy sage beanie cuff for Milo (P2)
         const beanie = new THREE.Mesh(
           this.trackGeom(new THREE.TorusGeometry(0.35, 0.08, 8, 18)),
           apronMat,
@@ -1184,11 +1261,10 @@ export class CrumbAndCupRenderer {
         bodyGroup.add(beanie);
       }
 
-      // Expressive eyes & rosy cheeks facing +Z
       const eyeGeom = this.trackGeom(new THREE.SphereGeometry(0.045, 8, 8));
       const cheekGeom = this.trackGeom(new THREE.SphereGeometry(0.055, 8, 8));
       for (const ex of [-0.13, 0.13]) {
-        const eye = new THREE.Mesh(eyeGeom, eyeMat);
+        const eye = new THREE.Mesh(eyeGeom, this.itemMaterials.eye);
         eye.position.set(ex, 1.16, 0.33);
         bodyGroup.add(eye);
 
@@ -1214,6 +1290,96 @@ export class CrumbAndCupRenderer {
     }
   }
 
+  private createCustomerRig(customer: CustomerState): CustomerRig {
+    const root = new THREE.Group();
+    const bodyGroup = new THREE.Group();
+
+    const outfitMat = new THREE.MeshStandardMaterial({
+      color: customer.outfitColor,
+      roughness: 0.75,
+    });
+    const hairMat = new THREE.MeshStandardMaterial({
+      color: customer.hairColor,
+      roughness: 0.84,
+    });
+    const skinMat = new THREE.MeshStandardMaterial({
+      color: customer.skinColor,
+      roughness: 0.65,
+    });
+
+    for (const sx of [-0.15, 0.15]) {
+      const shoe = new THREE.Mesh(this.customerGeoms.shoe, hairMat);
+      shoe.position.set(sx, 0.11, 0.03);
+      shoe.scale.set(1, 0.7, 1.25);
+      shoe.castShadow = true;
+      bodyGroup.add(shoe);
+    }
+
+    const torso = new THREE.Mesh(this.customerGeoms.torso, outfitMat);
+    torso.position.y = 0.5;
+    torso.castShadow = true;
+    torso.receiveShadow = true;
+    bodyGroup.add(torso);
+
+    for (const ax of [-0.34, 0.34]) {
+      const arm = new THREE.Mesh(this.customerGeoms.arm, outfitMat);
+      arm.position.set(ax, 0.54, 0.06);
+      arm.rotation.z = ax < 0 ? 0.32 : -0.32;
+      arm.castShadow = true;
+      bodyGroup.add(arm);
+    }
+
+    const head = new THREE.Mesh(this.customerGeoms.head, skinMat);
+    head.position.y = 1.09;
+    head.castShadow = true;
+    bodyGroup.add(head);
+
+    const hair = new THREE.Mesh(this.customerGeoms.hair, hairMat);
+    hair.position.set(0, 1.13, -0.02);
+    hair.castShadow = true;
+    bodyGroup.add(hair);
+
+    for (const ex of [-0.12, 0.12]) {
+      const eye = new THREE.Mesh(this.customerGeoms.eye, this.itemMaterials.eye);
+      eye.position.set(ex, 1.11, 0.31);
+      bodyGroup.add(eye);
+    }
+
+    root.add(bodyGroup);
+
+    const bubbleMat = new THREE.SpriteMaterial({
+      map: this.orderBubbleTextures[customer.order],
+      transparent: true,
+      depthTest: false,
+    });
+    const bubbleSprite = new THREE.Sprite(bubbleMat);
+    bubbleSprite.position.set(0, 2.35, 0);
+    bubbleSprite.scale.set(1.65, 1.45, 1);
+    bubbleSprite.visible = false;
+    root.add(bubbleSprite);
+
+    this.scene.add(root);
+
+    return {
+      root,
+      bodyGroup,
+      bubbleSprite,
+      bubbleMat,
+      currentBubbleKey: customer.order,
+      ownedMaterials: [outfitMat, hairMat, skinMat, bubbleMat],
+    };
+  }
+
+  private removeCustomerRig(id: number): void {
+    const rig = this.customerRigs.get(id);
+    if (!rig) return;
+    this.scene.remove(rig.root);
+    for (const mat of rig.ownedMaterials) {
+      mat.dispose();
+    }
+    this.customerRigs.delete(id);
+  }
+
   private buildParticlePool(): void {
     for (let i = 0; i < MAX_PARTICLES; i += 1) {
       const mat = this.trackMat(
@@ -1231,10 +1397,62 @@ export class CrumbAndCupRenderer {
     }
   }
 
-  private createItemMesh(kind: ItemKind): THREE.Group {
+  private createItemMesh(kind: ItemKind, warm?: boolean): THREE.Group {
     const group = new THREE.Group();
 
+    if (
+      warm &&
+      (kind === 'croissant' ||
+        kind === 'sourdough_loaf' ||
+        kind === 'croissant_tray_baked')
+    ) {
+      const aura = new THREE.Mesh(
+        new THREE.CircleGeometry(0.42, 16),
+        this.warmAuraMat,
+      );
+      aura.rotation.x = -Math.PI * 0.5;
+      aura.position.y = 0.015;
+      group.add(aura);
+    }
+
     switch (kind) {
+      case 'ground_coffee': {
+        const cup = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.24, 0.18, 0.14, 12),
+          this.itemMaterials.steel,
+        );
+        cup.position.y = 0.08;
+        cup.castShadow = true;
+        group.add(cup);
+
+        const mound = new THREE.Mesh(
+          new THREE.SphereGeometry(0.2, 12, 10),
+          this.itemMaterials.beans,
+        );
+        mound.scale.set(1, 0.55, 1);
+        mound.position.y = 0.16;
+        group.add(mound);
+        break;
+      }
+
+      case 'steamed_milk': {
+        const pitcher = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.18, 0.22, 0.36, 14),
+          this.itemMaterials.steel,
+        );
+        pitcher.position.y = 0.18;
+        pitcher.castShadow = true;
+        group.add(pitcher);
+
+        const foam = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.16, 0.16, 0.05, 14),
+          this.itemMaterials.foam,
+        );
+        foam.position.y = 0.36;
+        group.add(foam);
+        break;
+      }
+
       case 'espresso_cup':
       case 'latte_cup':
       case 'empty_cup': {
@@ -1263,7 +1481,61 @@ export class CrumbAndCupRenderer {
           );
           liquid.position.y = 0.27;
           group.add(liquid);
+
+          if (kind === 'latte_cup') {
+            const dot = new THREE.Mesh(
+              new THREE.SphereGeometry(0.07, 8, 8),
+              this.itemMaterials.foam,
+            );
+            dot.scale.set(1.2, 0.35, 1);
+            dot.position.y = 0.295;
+            group.add(dot);
+          }
         }
+        break;
+      }
+
+      case 'croissant_tray_raw':
+      case 'croissant_tray_baked': {
+        const tray = new THREE.Mesh(
+          new THREE.BoxGeometry(0.86, 0.06, 0.58),
+          this.itemMaterials.trayWood,
+        );
+        tray.position.y = 0.04;
+        tray.castShadow = true;
+        group.add(tray);
+
+        const mat =
+          kind === 'croissant_tray_baked'
+            ? this.itemMaterials.croissant
+            : this.itemMaterials.dough;
+        for (const [cx, cz] of [
+          [-0.22, -0.13],
+          [0.22, -0.13],
+          [-0.22, 0.13],
+          [0.22, 0.13],
+        ]) {
+          const mini = new THREE.Mesh(
+            new THREE.TorusGeometry(0.11, 0.055, 8, 12, Math.PI * 1.15),
+            mat,
+          );
+          mini.rotation.x = Math.PI * 0.5;
+          mini.position.set(cx, 0.11, cz);
+          mini.castShadow = true;
+          group.add(mini);
+        }
+        break;
+      }
+
+      case 'sourdough_dough': {
+        const dough = new THREE.Mesh(
+          new THREE.SphereGeometry(0.3, 14, 12),
+          this.itemMaterials.dough,
+        );
+        dough.scale.set(1.15, 0.72, 0.95);
+        dough.position.y = 0.17;
+        dough.castShadow = true;
+        group.add(dough);
         break;
       }
 
@@ -1290,54 +1562,61 @@ export class CrumbAndCupRenderer {
         group.add(loaf);
         break;
       }
-
-      case 'coffee_beans': {
-        for (const [bx, bz] of [
-          [-0.12, 0.04],
-          [0.12, 0.06],
-          [0, -0.1],
-        ]) {
-          const bean = new THREE.Mesh(
-            new THREE.SphereGeometry(0.12, 10, 8),
-            this.itemMaterials.beans,
-          );
-          bean.scale.set(1.2, 0.75, 0.9);
-          bean.position.set(bx, 0.1, bz);
-          bean.castShadow = true;
-          group.add(bean);
-        }
-        break;
-      }
     }
 
     return group;
   }
 
-  private syncItemMesh(
-    target: { itemAnchor?: THREE.Group; heldAnchor?: THREE.Group; currentItemKey: string | null },
-    item: HeldItem | null,
-  ): void {
-    const anchor = target.itemAnchor ?? target.heldAnchor;
-    if (!anchor) return;
-
-    const nextKey = item ? item.kind : null;
-    if (target.currentItemKey === nextKey) return;
-
-    // Dispose old dynamic item geometries cleanly
-    while (anchor.children.length > 0) {
-      const child = anchor.children[0];
-      anchor.remove(child);
+  private clearGroupGeometries(group: THREE.Group): void {
+    while (group.children.length > 0) {
+      const child = group.children[0];
+      group.remove(child);
       child.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
           obj.geometry.dispose();
         }
       });
     }
+  }
 
+  private syncItemMesh(
+    target: {
+      itemAnchor?: THREE.Group;
+      heldAnchor?: THREE.Group;
+      currentItemKey: string | null;
+    },
+    item: HeldItem | null,
+  ): void {
+    const anchor = target.itemAnchor ?? target.heldAnchor;
+    if (!anchor) return;
+
+    const nextKey = item ? `${item.kind}:${item.warm ? '1' : '0'}` : null;
+    if (target.currentItemKey === nextKey) return;
+
+    this.clearGroupGeometries(anchor);
     if (item) {
-      anchor.add(this.createItemMesh(item.kind));
+      anchor.add(this.createItemMesh(item.kind, item.warm));
     }
     target.currentItemKey = nextKey;
+  }
+
+  private syncDisplayStock(rig: StationRig, stock: readonly HeldItem[]): void {
+    if (!rig.displayAnchor) return;
+    const key = stock.map((s) => `${s.kind}:${s.warm ? '1' : '0'}`).join('|');
+    if (rig.currentDisplayKey === key) return;
+
+    this.clearGroupGeometries(rig.displayAnchor);
+    const maxShown = Math.min(stock.length, 8);
+    for (let i = 0; i < maxShown; i += 1) {
+      const item = stock[i];
+      const mesh = this.createItemMesh(item.kind, item.warm);
+      const col = i % 4;
+      const row = Math.floor(i / 4);
+      mesh.scale.setScalar(0.84);
+      mesh.position.set(-2.1 + col * 1.4, 0.02, row === 0 ? -0.22 : 0.22);
+      rig.displayAnchor.add(mesh);
+    }
+    rig.currentDisplayKey = key;
   }
 
   resize(width: number, height: number): void {
@@ -1350,7 +1629,7 @@ export class CrumbAndCupRenderer {
   render(state: GameState): void {
     const t = state.timeElapsed;
 
-    // 1. Update stations (Smart Highlight, action pulse, items, dynamic states)
+    // 1. Update stations (Smart Highlight, progress gauges, items, display stock)
     for (const station of state.stations) {
       const rig = this.stationRigs.get(station.id);
       if (!rig) continue;
@@ -1375,6 +1654,15 @@ export class CrumbAndCupRenderer {
         rig.highlightMesh.visible = false;
       }
 
+      if (rig.progressSprite && rig.progressRing) {
+        const busy = station.processDuration > 0 && station.progress < 1;
+        rig.progressSprite.visible = busy;
+        if (busy) {
+          const ringColor = station.isWashing ? '#67AFC2' : '#D97B59';
+          rig.progressRing.draw(station.progress, ringColor);
+        }
+      }
+
       if (rig.flowersGroup) {
         rig.flowersGroup.visible = station.isActive;
       }
@@ -1390,6 +1678,9 @@ export class CrumbAndCupRenderer {
       }
 
       this.syncItemMesh(rig, station.item);
+      if (rig.displayAnchor) {
+        this.syncDisplayStock(rig, station.displayStock);
+      }
     }
 
     // 2. Update 2 Players
@@ -1405,9 +1696,7 @@ export class CrumbAndCupRenderer {
         player.y <= CART_BOUNDS.y + CART_BOUNDS.h + 10;
 
       rig.root.position.set(toX(player.x), onDeck ? 0.22 : 0, toZ(player.y));
-
-      const targetYaw = Math.atan2(player.facingX, player.facingY);
-      rig.bodyGroup.rotation.y = targetYaw;
+      rig.bodyGroup.rotation.y = Math.atan2(player.facingX, player.facingY);
 
       const bob = player.moving ? Math.abs(Math.sin(player.walkCycle)) * 0.12 : 0;
       const bounce = player.interactBounce * 0.12;
@@ -1416,7 +1705,56 @@ export class CrumbAndCupRenderer {
       this.syncItemMesh(rig, player.heldItem);
     }
 
-    // 3. Ambient animations (oven flicker, tree breeze sway, garland twinkle)
+    // 3. Sync 3D Customers & Order Bubbles
+    this.activeCustomerIds.clear();
+    for (const customer of state.customers) {
+      this.activeCustomerIds.add(customer.id);
+      let rig = this.customerRigs.get(customer.id);
+      if (!rig) {
+        rig = this.createCustomerRig(customer);
+        this.customerRigs.set(customer.id, rig);
+      }
+
+      const isSeated =
+        customer.seatKind === 'table' &&
+        (customer.phase === 'waiting_order' || customer.phase === 'enjoying');
+      const isWalking =
+        customer.phase === 'walking_in' || customer.phase === 'leaving';
+
+      rig.root.position.set(toX(customer.x), isSeated ? 0.14 : 0, toZ(customer.y));
+      rig.bodyGroup.rotation.y = Math.atan2(customer.facingX, customer.facingY);
+      rig.bodyGroup.position.y = isWalking
+        ? Math.abs(Math.sin(customer.walkCycle)) * 0.1
+        : 0;
+
+      if (customer.phase === 'waiting_order') {
+        rig.bubbleSprite.visible = true;
+        rig.bubbleSprite.position.y = 2.38 + Math.sin(t * 3 + customer.id) * 0.08;
+        if (rig.currentBubbleKey !== customer.order) {
+          rig.bubbleMat.map = this.orderBubbleTextures[customer.order];
+          rig.bubbleMat.needsUpdate = true;
+          rig.currentBubbleKey = customer.order;
+        }
+      } else if (customer.phase === 'enjoying') {
+        rig.bubbleSprite.visible = true;
+        rig.bubbleSprite.position.y = 2.25 + Math.sin(t * 2.5 + customer.id) * 0.06;
+        if (rig.currentBubbleKey !== 'happy') {
+          rig.bubbleMat.map = this.orderBubbleTextures.happy;
+          rig.bubbleMat.needsUpdate = true;
+          rig.currentBubbleKey = 'happy';
+        }
+      } else {
+        rig.bubbleSprite.visible = false;
+      }
+    }
+
+    for (const id of this.customerRigs.keys()) {
+      if (!this.activeCustomerIds.has(id)) {
+        this.removeCustomerRig(id);
+      }
+    }
+
+    // 4. Ambient animations
     if (this.ovenLight) {
       this.ovenLight.intensity = 2.2 + Math.sin(t * 7.5) * 0.35;
     }
@@ -1428,7 +1766,7 @@ export class CrumbAndCupRenderer {
         0.65 + Math.sin(t * 2.6 + i * 0.9) * 0.2;
     }
 
-    // 4. Sync 3D particle pool (zero per-frame allocations)
+    // 5. Sync 3D particle pool (zero per-frame allocations)
     const count = Math.min(state.particles.length, MAX_PARTICLES);
     for (let i = 0; i < MAX_PARTICLES; i += 1) {
       const slot = this.particleSlots[i];
@@ -1456,7 +1794,10 @@ export class CrumbAndCupRenderer {
 
       slot.mesh.position.set(toX(p.x), riseY, toZ(p.y));
       slot.mesh.rotation.set(p.rotation, p.rotation * 0.7, 0);
-      const s = Math.max(0.45, (p.size / 9) * (p.kind === 'steam' ? 1.3 - alpha * 0.4 : 1));
+      const s = Math.max(
+        0.45,
+        (p.size / 9) * (p.kind === 'steam' ? 1.3 - alpha * 0.4 : 1),
+      );
       slot.mesh.scale.setScalar(s);
 
       slot.mat.color.set(p.color);
@@ -1469,9 +1810,15 @@ export class CrumbAndCupRenderer {
   dispose(): void {
     for (const rig of this.stationRigs.values()) {
       this.syncItemMesh(rig, null);
+      if (rig.displayAnchor) {
+        this.clearGroupGeometries(rig.displayAnchor);
+      }
     }
     for (const rig of this.playerRigs) {
       this.syncItemMesh(rig, null);
+    }
+    for (const id of [...this.customerRigs.keys()]) {
+      this.removeCustomerRig(id);
     }
     for (const tex of this.textures) tex.dispose();
     for (const mat of this.materials) mat.dispose();

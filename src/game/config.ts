@@ -1,4 +1,9 @@
-import type { DayDurationSeconds, ItemKind, StationKind } from './types';
+import type {
+  DayDurationSeconds,
+  ItemKind,
+  MenuItemKind,
+  StationKind,
+} from './types';
 
 export const WORLD_WIDTH = 1280;
 export const WORLD_HEIGHT = 760;
@@ -24,6 +29,60 @@ export const PLAYER_SPEED = 245; // px per second
 export const PLAYER_RADIUS = 20;
 export const SMART_SNAP_RANGE = 56;
 export const SMART_SNAP_LOOKAHEAD = 26;
+
+/**
+ * Sprint 2 Cozy Recipe Timings & Economy (SPEC.md Sections 3 & 4)
+ * - Zero Stress: Customers NEVER have rage meters or walk out angry.
+ * - No Burned Pastries: Pastries keep "fresh from the oven" warmth for 45s, then gently cool.
+ */
+export const PROCESS_TIMES = {
+  grindBeans: 1.5,
+  brewEspresso: 3.0,
+  frothMilk: 3.0,
+  shapeCroissantTray: 2.0,
+  kneadSourdough: 2.2,
+  bakeCroissants: 10.0,
+  bakeSourdough: 12.0,
+  washCup: 2.0,
+} as const;
+
+export const CROISSANT_BATCH_SIZE = 4;
+export const DISPLAY_CASE_CAPACITY = 8;
+export const WARM_PASTRY_DURATION = 45; // seconds fresh from the oven
+
+export const MENU_PRICES: Record<MenuItemKind, number> = {
+  espresso_cup: 12,
+  latte_cup: 16,
+  croissant: 14,
+  sourdough_loaf: 24,
+};
+
+export const COZY_BONUSES = {
+  /** Served within this window earns swift service tip + 1 Cozy Heart (slower service still earns full base price!) */
+  swiftServiceWindowSec: 35,
+  swiftTipCoins: 3,
+  warmPastryTipCoins: 4,
+  /** Customer enjoy time at a picnic table before leaving happily */
+  tableEnjoyDurationSec: 6.5,
+} as const;
+
+export const CUSTOMER_PACING = {
+  firstSpawnDelaySec: 2.5,
+  spawnIntervalSec: 11.5,
+  maxActiveCustomers: 4, // up to 3 seated tables + 1 takeaway at the counter
+  walkSpeed: 112,
+  spawnX: WORLD_WIDTH * 0.5,
+  spawnY: WORLD_HEIGHT + 28,
+} as const;
+
+export const CUSTOMER_APPEARANCES = [
+  { name: 'Noa', outfit: '#E0A458', hair: '#4A3123', skin: '#F6D3B4' },
+  { name: 'Omer', outfit: '#6B8EAD', hair: '#2F2623', skin: '#EBC29E' },
+  { name: 'Tamar', outfit: '#C97B84', hair: '#6A442E', skin: '#F8DEC4' },
+  { name: 'Yael', outfit: '#7C9A6E', hair: '#3B2820', skin: '#DFB08A' },
+  { name: 'Ido', outfit: '#9B7FA8', hair: '#563928', skin: '#F2CCA8' },
+  { name: 'Maya', outfit: '#D8835B', hair: '#2D211B', skin: '#F6D7BA' },
+] as const;
 
 export const PALETTE = {
   grass: '#A8C3A0',
@@ -240,10 +299,14 @@ export const INITIAL_STATIONS: readonly StationBlueprint[] = [
 ];
 
 export const ITEM_LABELS: Record<ItemKind, string> = {
-  coffee_beans: 'Coffee Beans',
+  ground_coffee: 'Ground Coffee',
+  steamed_milk: 'Steamed Milk',
+  croissant_tray_raw: 'Croissant Tray (Raw)',
+  croissant_tray_baked: 'Warm Croissant Tray (×4)',
+  sourdough_dough: 'Sourdough Dough',
   espresso_cup: 'Espresso',
   latte_cup: 'Latte',
-  croissant: 'Warm Croissant',
+  croissant: 'Croissant',
   sourdough_loaf: 'Sourdough Loaf',
   empty_cup: 'Empty Cup',
 };

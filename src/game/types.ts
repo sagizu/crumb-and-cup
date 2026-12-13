@@ -16,17 +16,26 @@ export type StationKind =
   | 'sink'
   | 'open_sign';
 
-export type ItemKind =
-  | 'coffee_beans'
+export type MenuItemKind =
   | 'espresso_cup'
   | 'latte_cup'
   | 'croissant'
-  | 'sourdough_loaf'
+  | 'sourdough_loaf';
+
+export type ItemKind =
+  | 'ground_coffee'
+  | 'steamed_milk'
+  | 'croissant_tray_raw'
+  | 'croissant_tray_baked'
+  | 'sourdough_dough'
+  | MenuItemKind
   | 'empty_cup';
 
 export interface HeldItem {
   kind: ItemKind;
   warm?: boolean;
+  /** Seconds remaining for "fresh from the oven" warm bonus (0 = gently cooled, never burned) */
+  warmTimer?: number;
 }
 
 export interface Vec2 {
@@ -51,12 +60,50 @@ export interface StationState {
   h: number;
   /** Whether players collide with this station's footprint */
   solid: boolean;
-  /** Item currently resting on this station */
+  /** Single item currently resting on this station */
   item: HeldItem | null;
+  /** Stock of individual pastries in the glass display case (up to DISPLAY_CASE_CAPACITY) */
+  displayStock: HeldItem[];
+  /** Current crafting progress (0..1) */
+  progress: number;
+  /** Duration in seconds of the active station process (0 when idle) */
+  processDuration: number;
+  /** Output item that appears when process finishes (null for sink wash) */
+  processingOutput: ItemKind | null;
+  /** True while sink is washing a cup */
+  isWashing: boolean;
   /** Visual feedback timer (0..1) when an action is performed */
   actionPulse: number;
   /** Station-specific cozy state (e.g., watered planter, filled dog bowl, open sign) */
   isActive: boolean;
+}
+
+export type CustomerPhase = 'walking_in' | 'waiting_order' | 'enjoying' | 'leaving';
+
+export type CustomerSeatKind = 'table' | 'takeaway';
+
+export interface CustomerState {
+  id: number;
+  name: string;
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  facingX: number;
+  facingY: number;
+  phase: CustomerPhase;
+  seatKind: CustomerSeatKind;
+  targetStationId: string;
+  order: MenuItemKind;
+  /** Wait time in seconds — used only for swift-service tip bonus (ZERO rage/walkout) */
+  waitTime: number;
+  /** Remaining seconds enjoying their order at a picnic table */
+  enjoyTimer: number;
+  walkCycle: number;
+  outfitColor: string;
+  hairColor: string;
+  skinColor: string;
+  servedHappy: boolean;
 }
 
 export interface PlayerState {
@@ -114,7 +161,14 @@ export type SoundEventKind =
   | 'action'
   | 'water'
   | 'chime'
-  | 'sign_flip';
+  | 'sign_flip'
+  | 'grind'
+  | 'brew'
+  | 'froth'
+  | 'oven_bell'
+  | 'serve'
+  | 'coins'
+  | 'wash';
 
 export interface SoundEvent {
   kind: SoundEventKind;
@@ -130,10 +184,14 @@ export interface GameState {
   dayNumber: number;
   coins: number;
   cozyHearts: number;
+  servedCount: number;
   isOpen: boolean;
   settings: GameSettings;
   players: [PlayerState, PlayerState];
   stations: StationState[];
+  customers: CustomerState[];
+  nextCustomerId: number;
+  customerSpawnTimer: number;
   particles: Particle[];
   nextParticleId: number;
   /** Last cozy toast message for subtle HUD feedback */

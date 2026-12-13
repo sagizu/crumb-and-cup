@@ -4,6 +4,7 @@ import {
   DAY_DURATION_LABELS,
   DAY_DURATION_OPTIONS,
   DEFAULT_DAY_DURATION,
+  MENU_PRICES,
 } from '../game/config';
 import {
   createInitialState,
@@ -18,7 +19,9 @@ import './App.css';
 
 interface HudSnapshot {
   dayNumber: number;
+  coins: number;
   cozyHearts: number;
+  servedCount: number;
   isOpen: boolean;
   statusHint: string;
   connectedGamepads: number;
@@ -43,7 +46,9 @@ export function App() {
   const [muted, setMutedState] = useState(false);
   const [hud, setHud] = useState<HudSnapshot>({
     dayNumber: 1,
+    coins: 0,
     cozyHearts: 3,
+    servedCount: 0,
     isOpen: true,
     statusHint: '',
     connectedGamepads: 0,
@@ -95,10 +100,13 @@ export function App() {
       hudTimer += dt;
       if (hudTimer >= 0.12) {
         hudTimer = 0;
-        const visibleHint = state.statusHint === initialHint ? '' : state.statusHint;
+        const visibleHint =
+          state.statusHint === initialHint ? '' : state.statusHint;
         setHud((prev) => {
           if (
+            prev.coins === state.coins &&
             prev.cozyHearts === state.cozyHearts &&
+            prev.servedCount === state.servedCount &&
             prev.isOpen === state.isOpen &&
             prev.statusHint === visibleHint &&
             prev.connectedGamepads === snapshot.connectedGamepads &&
@@ -108,7 +116,9 @@ export function App() {
           }
           return {
             dayNumber: state.dayNumber,
+            coins: state.coins,
             cozyHearts: state.cozyHearts,
+            servedCount: state.servedCount,
             isOpen: state.isOpen,
             statusHint: visibleHint,
             connectedGamepads: snapshot.connectedGamepads,
@@ -162,13 +172,14 @@ export function App() {
               {hud.isOpen ? 'Open' : 'Closed'}
             </span>
           </div>
+          <div className="hud-pill" aria-label="Coins">
+            <span>🪙 {hud.coins}</span>
+          </div>
           <div className="hud-pill" aria-label="Cozy Hearts">
             <span>♥ {hud.cozyHearts}</span>
           </div>
           {hud.connectedGamepads > 0 && (
-            <div className="hud-pill">
-              🎮 {hud.connectedGamepads}
-            </div>
+            <div className="hud-pill">🎮 {hud.connectedGamepads}</div>
           )}
         </div>
 
@@ -186,8 +197,8 @@ export function App() {
             type="button"
             className="hud-btn icon-only"
             onClick={() => setModal(modal === 'help' ? 'none' : 'help')}
-            aria-label="Controls Help"
-            title="Controls"
+            aria-label="Recipes & Controls Help"
+            title="Recipes & Controls"
           >
             ?
           </button>
@@ -208,18 +219,18 @@ export function App() {
         </div>
       )}
 
-      {/* Controls Help Modal */}
+      {/* Recipes & Controls Help Modal */}
       {modal === 'help' && (
         <div
           className="modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label="Controls Help"
+          aria-label="Recipes & Controls Help"
           onClick={() => setModal('none')}
         >
           <div className="settings-card" onClick={(e) => e.stopPropagation()}>
             <div className="settings-header">
-              <h2 className="settings-title">Local Co-op Controls</h2>
+              <h2 className="settings-title">Recipes &amp; Controls</h2>
               <button
                 type="button"
                 className="hud-btn"
@@ -229,30 +240,63 @@ export function App() {
               </button>
             </div>
 
-            <div className="controls-grid">
-              <div className="control-row">
-                <span className="tag-swatch p1" />
-                <div>
-                  <strong>Player 1 (Bari — Terracotta Apron)</strong>
-                  <div>Move: WASD · Pickup/Drop: E or Space · Action: Q</div>
-                </div>
-              </div>
-              <div className="control-row">
-                <span className="tag-swatch p2" />
-                <div>
-                  <strong>Player 2 (Milo — Sage Apron)</strong>
+            <div className="settings-section">
+              <span className="settings-label">Menu &amp; Cozy Recipes (Zero Burn!)</span>
+              <div className="controls-grid">
+                <div className="control-row">
                   <div>
-                    Move: Arrow Keys · Pickup/Drop: Enter or Right Shift · Action: / or Right Ctrl
+                    <strong>☕ Espresso ({MENU_PRICES.espresso_cup} coins):</strong> Grinder →
+                    Espresso Machine (3s)
+                  </div>
+                </div>
+                <div className="control-row">
+                  <div>
+                    <strong>🥛 Latte ({MENU_PRICES.latte_cup} coins):</strong> Espresso + Steamed
+                    Milk from Frother (combine on Frother, Machine, or Counter!)
+                  </div>
+                </div>
+                <div className="control-row">
+                  <div>
+                    <strong>🥐 Croissants ×4 ({MENU_PRICES.croissant} coins):</strong> Dough Bench
+                    (Action <code>Q</code> / <code>/</code>) → Stone Oven (10s) → Glass Display
+                    (stays warm 45s!)
+                  </div>
+                </div>
+                <div className="control-row">
+                  <div>
+                    <strong>🍞 Sourdough ({MENU_PRICES.sourdough_loaf} coins):</strong> Dough Bench
+                    (Pickup <code>E</code> / <code>Enter</code>) → Stone Oven (12s) → Serve / Display
+                  </div>
+                </div>
+                <div className="control-row">
+                  <div>
+                    <strong>🫧 Empty Cups:</strong> Pick up from Picnic Table → Wash Sink (2s)
                   </div>
                 </div>
               </div>
-              <div className="control-row">
-                <span className="tag-swatch pad" />
-                <div>
-                  <strong>Controllers (Gamepad API)</strong>
+            </div>
+
+            <div className="settings-section">
+              <span className="settings-label">Local Co-op Controls</span>
+              <div className="controls-grid">
+                <div className="control-row">
+                  <span className="tag-swatch p1" />
                   <div>
-                    Plug in 1 or 2 controllers anytime — Left Stick / D-Pad, A/Cross (Pickup),
-                    X/Square (Action)
+                    <strong>Player 1 (Bari — Terracotta):</strong> WASD · E/Space Pickup · Q Action
+                  </div>
+                </div>
+                <div className="control-row">
+                  <span className="tag-swatch p2" />
+                  <div>
+                    <strong>Player 2 (Milo — Sage):</strong> Arrows · Enter/RShift Pickup · / or
+                    RCtrl Action
+                  </div>
+                </div>
+                <div className="control-row">
+                  <span className="tag-swatch pad" />
+                  <div>
+                    <strong>Gamepads:</strong> Left Stick / D-Pad · A/Cross (Pickup) · X/Square
+                    (Action)
                   </div>
                 </div>
               </div>
