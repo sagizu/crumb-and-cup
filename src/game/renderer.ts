@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import { CART_BOUNDS, WORLD_HEIGHT, WORLD_WIDTH } from './config';
+import {
+  CART_BOUNDS,
+  DAY_END_MINUTES,
+  DAY_START_MINUTES,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+} from './config';
 import {
   createAwningTexture,
   createGrassTexture,
@@ -13,6 +19,7 @@ import {
 } from './textures';
 import type {
   CustomerState,
+  DogState,
   GameState,
   HeldItem,
   ItemKind,
@@ -47,9 +54,9 @@ interface StationRig {
   currentItemKey: string | null;
   currentDisplayKey: string;
   baseY: number;
-  // Station-specific dynamic handles
   flowersGroup?: THREE.Group;
   waterDisc?: THREE.Mesh;
+  waterRipple?: THREE.Mesh;
   signBoardMat?: THREE.MeshStandardMaterial;
   lastActiveState?: boolean;
 }
@@ -64,9 +71,19 @@ interface PlayerRig {
 interface CustomerRig {
   root: THREE.Group;
   bodyGroup: THREE.Group;
+  heldAnchor: THREE.Group;
   bubbleSprite: THREE.Sprite;
   bubbleMat: THREE.SpriteMaterial;
   currentBubbleKey: MenuItemKind | 'happy' | null;
+  currentItemKey: string | null;
+  ownedMaterials: THREE.Material[];
+}
+
+interface DogRig {
+  root: THREE.Group;
+  bodyGroup: THREE.Group;
+  tailPivot: THREE.Group;
+  highlightRing: THREE.Mesh;
   ownedMaterials: THREE.Material[];
 }
 
@@ -74,6 +91,25 @@ interface ParticleSlot {
   mesh: THREE.Mesh;
   mat: THREE.MeshStandardMaterial;
 }
+
+// Reusable lighting color stops (zero per-frame allocations)
+const SUN_MORNING = new THREE.Color('#FFF3DB');
+const SUN_MIDDAY = new THREE.Color('#FFF8E8');
+const SUN_GOLDEN = new THREE.Color('#FFB868');
+const SUN_DUSK = new THREE.Color('#EC8852');
+
+const SKY_MORNING = new THREE.Color('#FFF8EA');
+const SKY_GOLDEN = new THREE.Color('#FFD9B0');
+const SKY_DUSK = new THREE.Color('#9886A8');
+
+const GROUND_MORNING = new THREE.Color('#7C9B6E');
+const GROUND_GOLDEN = new THREE.Color('#8A7F5E');
+const GROUND_DUSK = new THREE.Color('#534B60');
+
+const BG_MORNING = new THREE.Color('#CFE2C9');
+const BG_MIDDAY = new THREE.Color('#D5E7CE');
+const BG_GOLDEN = new THREE.Color('#E3C8A4');
+const BG_DUSK = new THREE.Color('#7A6F8A');
 
 /**
  * Stylized 3D Cozy Diorama renderer powered by Three.js.
@@ -83,6 +119,12 @@ export class CrumbAndCupRenderer {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
+  private readonly bgColor = new THREE.Color('#CFE2C9');
+
+  private sunLight!: THREE.DirectionalLight;
+  private hemiLight!: THREE.HemisphereLight;
+  private fillLight!: THREE.DirectionalLight;
+  private readonly garlandLights: THREE.PointLight[] = [];
 
   private readonly textures: THREE.Texture[] = [];
   private readonly materials: THREE.Material[] = [];
@@ -92,6 +134,8 @@ export class CrumbAndCupRenderer {
   private readonly playerRigs: PlayerRig[] = [];
   private readonly customerRigs = new Map<number, CustomerRig>();
   private readonly activeCustomerIds = new Set<number>();
+  private readonly dogRigs = new Map<number, DogRig>();
+  private readonly activeDogIds = new Set<number>();
   private readonly particleSlots: ParticleSlot[] = [];
   private readonly garlandBulbs: THREE.MeshStandardMaterial[] = [];
   private readonly treeCanopies: { group: THREE.Group; phase: number }[] = [];
@@ -101,7 +145,6 @@ export class CrumbAndCupRenderer {
   private openSignTexClosed: THREE.CanvasTexture;
   private readonly orderBubbleTextures: Record<MenuItemKind | 'happy', THREE.CanvasTexture>;
 
-  // Shared materials & geometries for zero-allocation updates
   private readonly itemMaterials: Record<string, THREE.MeshStandardMaterial> = {};
   private readonly warmAuraMat: THREE.MeshBasicMaterial;
   private readonly customerGeoms: {
@@ -111,6 +154,16 @@ export class CrumbAndCupRenderer {
     eye: THREE.SphereGeometry;
     arm: THREE.CapsuleGeometry;
     shoe: THREE.SphereGeometry;
+  };
+  private readonly dogGeoms: {
+    body: THREE.CapsuleGeometry;
+    head: THREE.SphereGeometry;
+    snout: THREE.SphereGeometry;
+    nose: THREE.SphereGeometry;
+    ear: THREE.BoxGeometry;
+    leg: THREE.CylinderGeometry;
+    tail: THREE.CapsuleGeometry;
+    ring: THREE.RingGeometry;
   };
   private readonly particleGeoms: {
     sphere: THREE.SphereGeometry;
@@ -132,12 +185,13 @@ export class CrumbAndCupRenderer {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#CFE2C9');
-    this.scene.fog = new THREE.Fog('#CFE2C9', 40, 74);
+    this.scene.background = this.bgColor;
+    this.scene.fog = new THREE.Fog(this.bgColor, 48, 88);
 
-    this.camera = new THREE.PerspectiveCamera(31, 16 / 10, 0.5, 140);
-    this.camera.position.set(0, 21.8, 22.8);
-    this.camera.lookAt(0, 0.35, 0.35);
+    // Pulled back ~18% so all 3 picnic tables, side trees, green margins, and Crumb & Cup signboard fit comfortably!
+    this.camera = new THREE.PerspectiveCamera(31, 16 / 10, 0.5, 160);
+    this.camera.position.set(0, 25.4, 26.8);
+    this.camera.lookAt(0, 0.25, 0.35);
 
     this.openSignTexOpen = this.trackTex(
       createSignTexture('OPEN', '#4A755E', '#FFFBF2', 'Coffee & Bakes'),
@@ -158,7 +212,7 @@ export class CrumbAndCupRenderer {
       new THREE.MeshBasicMaterial({
         color: '#F5BA58',
         transparent: true,
-        opacity: 0.42,
+        opacity: 0.44,
         side: THREE.DoubleSide,
         depthWrite: false,
       }),
@@ -173,6 +227,17 @@ export class CrumbAndCupRenderer {
       eye: this.trackGeom(new THREE.SphereGeometry(0.042, 8, 8)),
       arm: this.trackGeom(new THREE.CapsuleGeometry(0.09, 0.22, 6, 8)),
       shoe: this.trackGeom(new THREE.SphereGeometry(0.13, 8, 8)),
+    };
+
+    this.dogGeoms = {
+      body: this.trackGeom(new THREE.CapsuleGeometry(0.18, 0.34, 6, 10)),
+      head: this.trackGeom(new THREE.SphereGeometry(0.2, 12, 10)),
+      snout: this.trackGeom(new THREE.SphereGeometry(0.1, 8, 8)),
+      nose: this.trackGeom(new THREE.SphereGeometry(0.04, 8, 8)),
+      ear: this.trackGeom(new THREE.BoxGeometry(0.07, 0.16, 0.1)),
+      leg: this.trackGeom(new THREE.CylinderGeometry(0.055, 0.05, 0.22, 8)),
+      tail: this.trackGeom(new THREE.CapsuleGeometry(0.04, 0.16, 4, 8)),
+      ring: this.trackGeom(new THREE.RingGeometry(0.36, 0.46, 20)),
     };
 
     this.particleGeoms = {
@@ -232,10 +297,10 @@ export class CrumbAndCupRenderer {
       new THREE.MeshStandardMaterial({ color: '#F2DFC2', roughness: 0.85 }),
     );
     this.itemMaterials.croissant = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: '#E2A052', roughness: 0.58 }),
+      new THREE.MeshStandardMaterial({ color: '#E5A24C', roughness: 0.55 }),
     );
     this.itemMaterials.sourdough = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: '#C6854B', roughness: 0.72 }),
+      new THREE.MeshStandardMaterial({ color: '#C98548', roughness: 0.7 }),
     );
     this.itemMaterials.flour = this.trackMat(
       new THREE.MeshStandardMaterial({ color: '#FAF2E4', roughness: 0.9 }),
@@ -246,28 +311,112 @@ export class CrumbAndCupRenderer {
   }
 
   private buildLighting(): void {
-    const hemi = new THREE.HemisphereLight('#FFF7E8', '#7C9B6E', 0.9);
-    this.scene.add(hemi);
+    this.hemiLight = new THREE.HemisphereLight('#FFF8EA', '#7C9B6E', 0.9);
+    this.scene.add(this.hemiLight);
 
-    const sun = new THREE.DirectionalLight('#FFF0D4', 1.55);
-    sun.position.set(14, 24, 13);
-    sun.castShadow = true;
-    sun.shadow.mapSize.width = 2048;
-    sun.shadow.mapSize.height = 2048;
-    sun.shadow.camera.near = 4;
-    sun.shadow.camera.far = 65;
-    sun.shadow.camera.left = -21;
-    sun.shadow.camera.right = 21;
-    sun.shadow.camera.top = 16;
-    sun.shadow.camera.bottom = -16;
-    sun.shadow.bias = -0.0004;
-    sun.shadow.normalBias = 0.03;
-    sun.shadow.radius = 3.2;
-    this.scene.add(sun);
+    this.sunLight = new THREE.DirectionalLight('#FFF3DB', 1.55);
+    this.sunLight.position.set(14, 24, 13);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.width = 2048;
+    this.sunLight.shadow.mapSize.height = 2048;
+    this.sunLight.shadow.camera.near = 4;
+    this.sunLight.shadow.camera.far = 72;
+    this.sunLight.shadow.camera.left = -23;
+    this.sunLight.shadow.camera.right = 23;
+    this.sunLight.shadow.camera.top = 18;
+    this.sunLight.shadow.camera.bottom = -18;
+    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.normalBias = 0.03;
+    this.sunLight.shadow.radius = 3.2;
+    this.scene.add(this.sunLight);
 
-    const fill = new THREE.DirectionalLight('#FFE5C8', 0.36);
-    fill.position.set(-14, 11, -10);
-    this.scene.add(fill);
+    this.fillLight = new THREE.DirectionalLight('#FFE5C8', 0.36);
+    this.fillLight.position.set(-14, 11, -10);
+    this.scene.add(this.fillLight);
+
+    // 3 lightweight warm amber PointLights for automatic 17:30 garland glow (no shadows -> locked 60 FPS!)
+    const garlandLightCoords: [number, number, number][] = [
+      [-10.2, 3.3, -2.5],
+      [0, 3.6, 1.2],
+      [10.2, 3.3, -2.5],
+    ];
+    for (const [lx, ly, lz] of garlandLightCoords) {
+      const pt = new THREE.PointLight('#FFB75E', 0, 18, 1.45);
+      pt.position.set(lx, ly, lz);
+      this.scene.add(pt);
+      this.garlandLights.push(pt);
+    }
+  }
+
+  private updateDayLighting(state: GameState): void {
+    const progress = THREE.MathUtils.clamp(
+      (state.dayTimeMinutes - DAY_START_MINUTES) / (DAY_END_MINUTES - DAY_START_MINUTES),
+      0,
+      1,
+    );
+
+    // Arc sun smoothly from east morning -> high midday -> low golden west sunset
+    const sunAngle = THREE.MathUtils.lerp(0.35, Math.PI - 0.3, progress);
+    const sunX = Math.cos(sunAngle) * 20;
+    const sunY = Math.max(9.5, Math.sin(sunAngle) * 26);
+    const sunZ = THREE.MathUtils.lerp(14, 9, progress);
+    this.sunLight.position.set(sunX, sunY, sunZ);
+
+    if (progress < 0.45) {
+      // 07:00 -> 12:24 Morning to Midday
+      const k = progress / 0.45;
+      this.sunLight.color.copy(SUN_MORNING).lerp(SUN_MIDDAY, k);
+      this.sunLight.intensity = THREE.MathUtils.lerp(1.5, 1.65, k);
+      this.hemiLight.color.copy(SKY_MORNING);
+      this.hemiLight.groundColor.copy(GROUND_MORNING);
+      this.hemiLight.intensity = THREE.MathUtils.lerp(0.88, 0.96, k);
+      this.bgColor.copy(BG_MORNING).lerp(BG_MIDDAY, k);
+      this.renderer.toneMappingExposure = 1.06;
+    } else if (progress < 0.8) {
+      // 12:24 -> 16:36 Midday to Golden Hour
+      const k = (progress - 0.45) / 0.35;
+      this.sunLight.color.copy(SUN_MIDDAY).lerp(SUN_GOLDEN, k);
+      this.sunLight.intensity = THREE.MathUtils.lerp(1.65, 1.38, k);
+      this.hemiLight.color.copy(SKY_MORNING).lerp(SKY_GOLDEN, k);
+      this.hemiLight.groundColor.copy(GROUND_MORNING).lerp(GROUND_GOLDEN, k);
+      this.hemiLight.intensity = THREE.MathUtils.lerp(0.96, 0.8, k);
+      this.bgColor.copy(BG_MIDDAY).lerp(BG_GOLDEN, k);
+      this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.06, 1.04, k);
+    } else {
+      // 16:36 -> 19:00 Golden Hour into Cozy Sunset Dusk
+      const k = (progress - 0.8) / 0.2;
+      this.sunLight.color.copy(SUN_GOLDEN).lerp(SUN_DUSK, k);
+      this.sunLight.intensity = THREE.MathUtils.lerp(1.38, 0.68, k);
+      this.hemiLight.color.copy(SKY_GOLDEN).lerp(SKY_DUSK, k);
+      this.hemiLight.groundColor.copy(GROUND_GOLDEN).lerp(GROUND_DUSK, k);
+      this.hemiLight.intensity = THREE.MathUtils.lerp(0.8, 0.56, k);
+      this.bgColor.copy(BG_GOLDEN).lerp(BG_DUSK, k);
+      this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.04, 0.98, k);
+    }
+
+    if (this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.color.copy(this.bgColor);
+    }
+
+    // Automatic String Lights (Garlands) at 17:30!
+    const t = state.timeElapsed;
+    if (state.garlandsOn) {
+      for (let i = 0; i < this.garlandBulbs.length; i += 1) {
+        this.garlandBulbs[i].emissiveIntensity =
+          1.85 + Math.sin(t * 3.1 + i * 0.9) * 0.32;
+      }
+      for (let i = 0; i < this.garlandLights.length; i += 1) {
+        this.garlandLights[i].intensity =
+          4.2 + Math.sin(t * 2.4 + i * 1.3) * 0.35;
+      }
+    } else {
+      for (let i = 0; i < this.garlandBulbs.length; i += 1) {
+        this.garlandBulbs[i].emissiveIntensity = 0.08;
+      }
+      for (let i = 0; i < this.garlandLights.length; i += 1) {
+        this.garlandLights[i].intensity = 0;
+      }
+    }
   }
 
   private buildGroundAndYard(): void {
@@ -276,7 +425,7 @@ export class CrumbAndCupRenderer {
     const fenceWoodTex = this.trackTex(createWoodTexture('#C59567', '#9A6C41', 4));
 
     const lawn = new THREE.Mesh(
-      this.trackGeom(new THREE.PlaneGeometry(66, 48)),
+      this.trackGeom(new THREE.PlaneGeometry(78, 58)),
       this.trackMat(new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.94 })),
     );
     lawn.rotation.x = -Math.PI * 0.5;
@@ -309,7 +458,7 @@ export class CrumbAndCupRenderer {
     };
 
     addGravelPad(0, -3.2, 23.6, 8.2);
-    addGravelPad(0, 2.2, 8.6, 4.4);
+    addGravelPad(0, 2.2, 8.8, 4.5);
 
     const stoneGeom = this.trackGeom(new THREE.CylinderGeometry(0.75, 0.82, 0.08, 16));
     const stonePositions: [number, number, number][] = [
@@ -318,6 +467,7 @@ export class CrumbAndCupRenderer {
       [5.4, 0.03, 2.1],
       [7.2, 0.03, 2.8],
       [0, 0.03, 5.4],
+      [0, 0.03, 7.6],
     ];
     for (const [sx, sy, sz] of stonePositions) {
       const stone = new THREE.Mesh(stoneGeom, gravelMat);
@@ -327,6 +477,7 @@ export class CrumbAndCupRenderer {
       this.scene.add(stone);
     }
 
+    // Wooden garden fence along north edge
     const fenceMat = this.trackMat(
       new THREE.MeshStandardMaterial({ map: fenceWoodTex, roughness: 0.8 }),
     );
@@ -335,7 +486,7 @@ export class CrumbAndCupRenderer {
 
     for (const ry of [0.35, 0.82]) {
       const rail = new THREE.Mesh(
-        this.trackGeom(new THREE.BoxGeometry(30.4, 0.14, 0.12)),
+        this.trackGeom(new THREE.BoxGeometry(32.4, 0.14, 0.12)),
         fenceMat,
       );
       rail.position.set(0, ry, northZ);
@@ -343,12 +494,53 @@ export class CrumbAndCupRenderer {
       rail.receiveShadow = true;
       this.scene.add(rail);
     }
-    for (let x = -15; x <= 15; x += 2.5) {
+    for (let x = -16; x <= 16; x += 2.5) {
       const post = new THREE.Mesh(postGeom, fenceMat);
       post.position.set(x, 0.56, northZ);
       post.castShadow = true;
       post.receiveShadow = true;
       this.scene.add(post);
+    }
+
+    // Leafy Corner charm: tiny 3D wildflower clusters dotting the sunny meadow grass!
+    const stemMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#638C54', roughness: 0.85 }),
+    );
+    const flowerMats = [
+      this.trackMat(new THREE.MeshStandardMaterial({ color: '#FFFBF0', roughness: 0.6 })),
+      this.trackMat(new THREE.MeshStandardMaterial({ color: '#F9D66B', roughness: 0.6 })),
+      this.trackMat(new THREE.MeshStandardMaterial({ color: '#F0A4A4', roughness: 0.6 })),
+      this.trackMat(new THREE.MeshStandardMaterial({ color: '#C6B3E6', roughness: 0.6 })),
+    ];
+    const stemGeom = this.trackGeom(new THREE.CylinderGeometry(0.03, 0.04, 0.22, 6));
+    const petalGeom = this.trackGeom(new THREE.SphereGeometry(0.09, 8, 8));
+
+    const wildflowerClusters: [number, number][] = [
+      [-12.2, 6.2],
+      [-9.8, 7.6],
+      [-4.2, 7.8],
+      [4.4, 7.4],
+      [10.2, 7.2],
+      [12.8, 1.4],
+      [-13.0, -0.4],
+      [6.2, 4.6],
+      [-6.8, 6.8],
+      [13.4, 6.4],
+    ];
+    for (let i = 0; i < wildflowerClusters.length; i += 1) {
+      const [fx, fz] = wildflowerClusters[i];
+      for (let j = 0; j < 3; j += 1) {
+        const ox = (j - 1) * 0.26;
+        const oz = ((i + j) % 2 === 0 ? 1 : -1) * 0.18;
+        const stem = new THREE.Mesh(stemGeom, stemMat);
+        stem.position.set(fx + ox, 0.11, fz + oz);
+        this.scene.add(stem);
+
+        const bloom = new THREE.Mesh(petalGeom, flowerMats[(i + j) % flowerMats.length]);
+        bloom.position.set(fx + ox, 0.24, fz + oz);
+        bloom.scale.set(1.15, 0.75, 1.15);
+        this.scene.add(bloom);
+      }
     }
   }
 
@@ -552,54 +744,86 @@ export class CrumbAndCupRenderer {
       this.treeCanopies.push({ group: canopy, phase });
     };
 
-    addTree(-13.8, -6.2, 1.15, 0);
-    addTree(14.0, -5.8, 1.2, 1.3);
-    addTree(-14.6, 5.2, 1.05, 2.4);
+    // Lush trees framing all four yard edges nicely inside the wider camera view
+    addTree(-14.0, -6.2, 1.15, 0);
+    addTree(14.2, -5.8, 1.2, 1.3);
+    addTree(-14.8, 5.2, 1.08, 2.4);
     addTree(14.8, 5.4, 1.12, 3.7);
-    addTree(-11.2, -8.2, 0.88, 4.9);
-    addTree(11.4, -8.1, 0.92, 5.6);
+    addTree(-11.4, -8.2, 0.88, 4.9);
+    addTree(11.6, -8.1, 0.92, 5.6);
 
+    // Rich 3D Leafy Potted Plants flanking the cart and picnic tables (Leafy Corner vibe!)
     const clayMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         map: this.trackTex(createTerracottaTexture()),
         roughness: 0.78,
       }),
     );
-    const potCoords: [number, number][] = [
-      [-10.4, -4.6],
-      [11.4, -5.0],
-      [-12.6, 1.8],
-    ];
-    for (const [px, pz] of potCoords) {
-      const pot = new THREE.Mesh(
-        this.trackGeom(new THREE.CylinderGeometry(0.42, 0.3, 0.55, 14)),
-        clayMat,
-      );
-      pot.position.set(px, 0.28, pz);
+    const potGeom = this.trackGeom(new THREE.CylinderGeometry(0.42, 0.3, 0.56, 14));
+    const leafBladeGeom = this.trackGeom(new THREE.BoxGeometry(0.18, 0.45, 0.06));
+
+    const addLeafyPot = (px: number, pz: number, scale = 1) => {
+      const group = new THREE.Group();
+      group.position.set(px, 0, pz);
+      group.scale.setScalar(scale);
+
+      const pot = new THREE.Mesh(potGeom, clayMat);
+      pot.position.y = 0.28;
       pot.castShadow = true;
       pot.receiveShadow = true;
-      this.scene.add(pot);
+      group.add(pot);
 
-      const bush = new THREE.Mesh(
-        this.trackGeom(new THREE.IcosahedronGeometry(0.52, 2)),
-        leafMats[1],
+      // Multi-layered 3D botanical leaves + core foliage
+      const core = new THREE.Mesh(
+        this.trackGeom(new THREE.IcosahedronGeometry(0.38, 1)),
+        leafMats[0],
       );
-      bush.position.set(px, 0.78, pz);
-      bush.castShadow = true;
-      this.scene.add(bush);
+      core.position.y = 0.72;
+      core.castShadow = true;
+      group.add(core);
+
+      for (let i = 0; i < 6; i += 1) {
+        const angle = (i / 6) * Math.PI * 2;
+        const leaf = new THREE.Mesh(leafBladeGeom, leafMats[i % 2 === 0 ? 1 : 2]);
+        leaf.position.set(Math.cos(angle) * 0.24, 0.82, Math.sin(angle) * 0.24);
+        leaf.rotation.set(Math.sin(angle) * 0.48, -angle, -Math.cos(angle) * 0.48);
+        leaf.castShadow = true;
+        group.add(leaf);
+      }
+
+      this.scene.add(group);
+    };
+
+    const potCoords: [number, number, number][] = [
+      [-10.4, -4.6, 1.05],
+      [11.4, -5.0, 1.05],
+      [-12.6, 1.8, 1.0],
+      [-12.6, 4.8, 0.92],
+      [12.6, 4.8, 0.92],
+      [-4.8, 5.2, 0.82],
+      [4.8, 5.2, 0.82],
+      [-8.9, -0.4, 0.85],
+    ];
+    for (const [px, pz, sc] of potCoords) {
+      addLeafyPot(px, pz, sc);
     }
 
+    // Festive String Lights (Garlands) from the Cart corners to the side yard trees + across the terrace
     const cartLeftCorner = new THREE.Vector3(toX(CART_BOUNDS.x), 2.95, toZ(CART_BOUNDS.y));
     const cartRightCorner = new THREE.Vector3(
       toX(CART_BOUNDS.x + CART_BOUNDS.w),
       2.95,
       toZ(CART_BOUNDS.y),
     );
-    const leftTreeAnchor = new THREE.Vector3(-13.2, 3.2, -5.2);
-    const rightTreeAnchor = new THREE.Vector3(13.4, 3.2, -5.0);
+    const leftTreeAnchor = new THREE.Vector3(-13.4, 3.2, -5.2);
+    const rightTreeAnchor = new THREE.Vector3(13.6, 3.2, -5.0);
+    const leftSouthTree = new THREE.Vector3(-14.0, 3.0, 4.2);
+    const rightSouthTree = new THREE.Vector3(14.0, 3.0, 4.4);
 
     this.addGarlandStrand(cartLeftCorner, leftTreeAnchor, 6);
     this.addGarlandStrand(cartRightCorner, rightTreeAnchor, 6);
+    this.addGarlandStrand(leftTreeAnchor, leftSouthTree, 6);
+    this.addGarlandStrand(rightTreeAnchor, rightSouthTree, 6);
   }
 
   private addGarlandStrand(
@@ -608,28 +832,28 @@ export class CrumbAndCupRenderer {
     bulbCount: number,
   ): void {
     const mid = start.clone().lerp(end, 0.5);
-    mid.y -= 0.75;
+    mid.y -= 0.72;
 
     const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
     const cord = new THREE.Mesh(
-      this.trackGeom(new THREE.TubeGeometry(curve, 18, 0.024, 6, false)),
+      this.trackGeom(new THREE.TubeGeometry(curve, 18, 0.026, 6, false)),
       this.trackMat(new THREE.MeshStandardMaterial({ color: '#3B2A22', roughness: 0.9 })),
     );
     this.scene.add(cord);
 
-    const bulbGeom = this.trackGeom(new THREE.SphereGeometry(0.11, 10, 10));
+    const bulbGeom = this.trackGeom(new THREE.SphereGeometry(0.125, 10, 10));
     for (let i = 1; i <= bulbCount; i += 1) {
       const pt = curve.getPoint(i / (bulbCount + 1));
       const bulbMat = this.trackMat(
         new THREE.MeshStandardMaterial({
-          color: '#FFF4D4',
-          emissive: '#FFBE55',
-          emissiveIntensity: 0.75,
-          roughness: 0.3,
+          color: '#FFF6DE',
+          emissive: '#FFBA4A',
+          emissiveIntensity: 0.08,
+          roughness: 0.25,
         }),
       );
       const bulb = new THREE.Mesh(bulbGeom, bulbMat);
-      bulb.position.set(pt.x, pt.y - 0.1, pt.z);
+      bulb.position.set(pt.x, pt.y - 0.11, pt.z);
       this.scene.add(bulb);
       this.garlandBulbs.push(bulbMat);
     }
@@ -659,13 +883,14 @@ export class CrumbAndCupRenderer {
     const brassMat = this.trackMat(
       new THREE.MeshStandardMaterial({ color: '#D4A55A', metalness: 0.55, roughness: 0.32 }),
     );
+    // Crystal-clear transparent showcase glass so golden pastries inside shine vividly!
     const glassMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: '#E8F7F7',
+        color: '#ECF9FA',
         transparent: true,
-        opacity: 0.34,
-        roughness: 0.12,
-        metalness: 0.1,
+        opacity: 0.2,
+        roughness: 0.08,
+        metalness: 0.15,
         depthWrite: false,
       }),
     );
@@ -705,6 +930,7 @@ export class CrumbAndCupRenderer {
       let displayAnchor: THREE.Group | undefined;
       let flowersGroup: THREE.Group | undefined;
       let waterDisc: THREE.Mesh | undefined;
+      let waterRipple: THREE.Mesh | undefined;
       let signBoardMat: THREE.MeshStandardMaterial | undefined;
       let progressSprite: THREE.Sprite | undefined;
       let progressRing: ProgressRingTexture | undefined;
@@ -899,26 +1125,47 @@ export class CrumbAndCupRenderer {
         }
 
         case 'display_case': {
-          addCabinet(0.95, oakMat);
+          // Cream-linen pastry deck + crystal-clear glass showcase with slender wooden frame (NO solid opaque roof!)
+          addCabinet(0.95, creamMat);
           displayAnchor = new THREE.Group();
-          displayAnchor.position.set(0, 1.05, 0);
+          displayAnchor.position.set(0, 1.04, 0);
           root.add(displayAnchor);
 
+          const hw = sw * 0.9;
+          const hd = sd * 0.82;
+          const hh = 0.68;
+
+          // Transparent glass cube (top & sides crystal clear!)
           const hood = new THREE.Mesh(
-            this.trackGeom(new THREE.BoxGeometry(sw * 0.9, 0.72, sd * 0.82)),
+            this.trackGeom(new THREE.BoxGeometry(hw, hh, hd)),
             glassMat,
           );
-          hood.position.set(0, 1.38, 0);
+          hood.position.set(0, 1.0 + hh * 0.5, 0);
           root.add(hood);
 
-          const topBar = new THREE.Mesh(
-            this.trackGeom(new THREE.BoxGeometry(sw * 0.92, 0.07, sd * 0.84)),
-            darkOakMat,
-          );
-          topBar.position.set(0, 1.75, 0);
-          topBar.castShadow = true;
-          root.add(topBar);
-          itemAnchor.position.set(0, 1.16, 0);
+          // Delicate thin wooden corner posts & slender perimeter rails framing the clear glass top
+          const cornerGeom = this.trackGeom(new THREE.BoxGeometry(0.06, hh, 0.06));
+          for (const cx of [-hw * 0.5, hw * 0.5]) {
+            for (const cz of [-hd * 0.5, hd * 0.5]) {
+              const strut = new THREE.Mesh(cornerGeom, darkOakMat);
+              strut.position.set(cx, 1.0 + hh * 0.5, cz);
+              root.add(strut);
+            }
+          }
+          const longRailGeom = this.trackGeom(new THREE.BoxGeometry(hw + 0.06, 0.055, 0.055));
+          for (const cz of [-hd * 0.5, hd * 0.5]) {
+            const rail = new THREE.Mesh(longRailGeom, darkOakMat);
+            rail.position.set(0, 1.0 + hh, cz);
+            root.add(rail);
+          }
+          const sideRailGeom = this.trackGeom(new THREE.BoxGeometry(0.055, 0.055, hd));
+          for (const cx of [-hw * 0.5, hw * 0.5]) {
+            const rail = new THREE.Mesh(sideRailGeom, darkOakMat);
+            rail.position.set(cx, 1.0 + hh, 0);
+            root.add(rail);
+          }
+
+          itemAnchor.position.set(0, 1.12, 0);
           break;
         }
 
@@ -1052,28 +1299,74 @@ export class CrumbAndCupRenderer {
         }
 
         case 'dog_bowl': {
-          const bowl = new THREE.Mesh(
-            this.trackGeom(new THREE.CylinderGeometry(0.54, 0.64, 0.28, 18)),
-            terracottaMat,
+          // Clear, adorable ceramic Dog Water Bowl on a cozy wooden/stone mat with sparkling light-blue water!
+          const matPad = new THREE.Mesh(
+            this.trackGeom(new THREE.CylinderGeometry(0.76, 0.8, 0.05, 20)),
+            creamMat,
           );
-          bowl.position.y = 0.14;
-          bowl.castShadow = true;
-          bowl.receiveShadow = true;
-          root.add(bowl);
+          matPad.position.y = 0.025;
+          matPad.receiveShadow = true;
+          root.add(matPad);
 
+          // Glazed light-teal/ceramic outer rim so it never looks like a plain brown disc
+          const bowlOuter = new THREE.Mesh(
+            this.trackGeom(new THREE.CylinderGeometry(0.56, 0.64, 0.3, 20)),
+            this.trackMat(
+              new THREE.MeshStandardMaterial({ color: '#5D9DB0', roughness: 0.35 }),
+            ),
+          );
+          bowlOuter.position.y = 0.18;
+          bowlOuter.castShadow = true;
+          bowlOuter.receiveShadow = true;
+          root.add(bowlOuter);
+
+          // Cream inner ceramic basin
+          const basin = new THREE.Mesh(
+            this.trackGeom(new THREE.CylinderGeometry(0.47, 0.44, 0.08, 20)),
+            creamMat,
+          );
+          basin.position.y = 0.3;
+          root.add(basin);
+
+          // Cute little cream bone accent on the front of the bowl
+          const boneBar = new THREE.Mesh(
+            this.trackGeom(new THREE.BoxGeometry(0.28, 0.07, 0.06)),
+            creamMat,
+          );
+          boneBar.position.set(0, 0.17, 0.6);
+          root.add(boneBar);
+
+          // Bright light-blue water surface (always hints water at low level, rises & sparkles brightly when filled!)
           waterDisc = new THREE.Mesh(
-            this.trackGeom(new THREE.CylinderGeometry(0.45, 0.45, 0.06, 18)),
+            this.trackGeom(new THREE.CylinderGeometry(0.45, 0.45, 0.07, 20)),
             this.trackMat(
               new THREE.MeshStandardMaterial({
-                color: '#72BCD1',
-                roughness: 0.15,
+                color: '#7DD4EC',
+                emissive: '#3C8DA8',
+                emissiveIntensity: 0.25,
+                roughness: 0.12,
                 metalness: 0.1,
               }),
             ),
           );
-          waterDisc.position.y = 0.26;
-          waterDisc.visible = station.isActive;
+          waterDisc.position.y = station.isActive ? 0.33 : 0.29;
           root.add(waterDisc);
+
+          waterRipple = new THREE.Mesh(
+            this.trackGeom(new THREE.RingGeometry(0.14, 0.22, 16)),
+            this.trackMat(
+              new THREE.MeshBasicMaterial({
+                color: '#E8FAFF',
+                transparent: true,
+                opacity: 0.75,
+                side: THREE.DoubleSide,
+              }),
+            ),
+          );
+          waterRipple.rotation.x = -Math.PI * 0.5;
+          waterRipple.position.y = 0.37;
+          waterRipple.visible = station.isActive;
+          root.add(waterRipple);
           break;
         }
       }
@@ -1129,6 +1422,7 @@ export class CrumbAndCupRenderer {
         baseY,
         flowersGroup,
         waterDisc,
+        waterRipple,
         signBoardMat,
         lastActiveState: station.isActive,
       };
@@ -1219,8 +1513,9 @@ export class CrumbAndCupRenderer {
       const armGeom = this.trackGeom(new THREE.CapsuleGeometry(0.1, 0.24, 6, 10));
       for (const ax of [-0.36, 0.36]) {
         const arm = new THREE.Mesh(armGeom, shirtMat);
-        arm.position.set(ax, 0.56, 0.08);
-        arm.rotation.z = ax < 0 ? 0.35 : -0.35;
+        arm.position.set(ax, 0.58, 0.18);
+        arm.rotation.x = -0.35;
+        arm.rotation.z = ax < 0 ? 0.28 : -0.28;
         arm.castShadow = true;
         bodyGroup.add(arm);
       }
@@ -1274,8 +1569,10 @@ export class CrumbAndCupRenderer {
         bodyGroup.add(cheek);
       }
 
+      // Clearly visible carried cup/pastry right in front of the player's hands!
       const heldAnchor = new THREE.Group();
-      heldAnchor.position.set(0, 0.68, 0.56);
+      heldAnchor.position.set(0, 0.72, 0.66);
+      heldAnchor.scale.setScalar(1.12);
       bodyGroup.add(heldAnchor);
 
       root.add(bodyGroup);
@@ -1323,8 +1620,9 @@ export class CrumbAndCupRenderer {
 
     for (const ax of [-0.34, 0.34]) {
       const arm = new THREE.Mesh(this.customerGeoms.arm, outfitMat);
-      arm.position.set(ax, 0.54, 0.06);
-      arm.rotation.z = ax < 0 ? 0.32 : -0.32;
+      arm.position.set(ax, 0.56, 0.16);
+      arm.rotation.x = -0.3;
+      arm.rotation.z = ax < 0 ? 0.28 : -0.28;
       arm.castShadow = true;
       bodyGroup.add(arm);
     }
@@ -1345,6 +1643,12 @@ export class CrumbAndCupRenderer {
       bodyGroup.add(eye);
     }
 
+    // Customers physically carry their served coffee/pastry/loaf in their hands!
+    const heldAnchor = new THREE.Group();
+    heldAnchor.position.set(0, 0.68, 0.6);
+    heldAnchor.scale.setScalar(1.08);
+    bodyGroup.add(heldAnchor);
+
     root.add(bodyGroup);
 
     const bubbleMat = new THREE.SpriteMaterial({
@@ -1353,7 +1657,7 @@ export class CrumbAndCupRenderer {
       depthTest: false,
     });
     const bubbleSprite = new THREE.Sprite(bubbleMat);
-    bubbleSprite.position.set(0, 2.35, 0);
+    bubbleSprite.position.set(0, 2.38, 0);
     bubbleSprite.scale.set(1.65, 1.45, 1);
     bubbleSprite.visible = false;
     root.add(bubbleSprite);
@@ -1363,9 +1667,11 @@ export class CrumbAndCupRenderer {
     return {
       root,
       bodyGroup,
+      heldAnchor,
       bubbleSprite,
       bubbleMat,
       currentBubbleKey: customer.order,
+      currentItemKey: null,
       ownedMaterials: [outfitMat, hairMat, skinMat, bubbleMat],
     };
   }
@@ -1373,11 +1679,106 @@ export class CrumbAndCupRenderer {
   private removeCustomerRig(id: number): void {
     const rig = this.customerRigs.get(id);
     if (!rig) return;
+    this.clearGroupGeometries(rig.heldAnchor);
     this.scene.remove(rig.root);
     for (const mat of rig.ownedMaterials) {
       mat.dispose();
     }
     this.customerRigs.delete(id);
+  }
+
+  private createDogRig(dog: DogState): DogRig {
+    const root = new THREE.Group();
+    const bodyGroup = new THREE.Group();
+
+    const furMat = new THREE.MeshStandardMaterial({ color: dog.furColor, roughness: 0.8 });
+    const earMat = new THREE.MeshStandardMaterial({ color: dog.earColor, roughness: 0.82 });
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: '#F2C166',
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+
+    const highlightRing = new THREE.Mesh(this.dogGeoms.ring, ringMat);
+    highlightRing.rotation.x = -Math.PI * 0.5;
+    highlightRing.position.y = 0.04;
+    highlightRing.visible = false;
+    root.add(highlightRing);
+
+    // Rounded horizontal dog torso
+    const body = new THREE.Mesh(this.dogGeoms.body, furMat);
+    body.rotation.x = Math.PI * 0.5;
+    body.position.set(0, 0.34, 0);
+    body.castShadow = true;
+    bodyGroup.add(body);
+
+    // 4 cute stubby legs
+    for (const [lx, lz] of [
+      [-0.12, 0.16],
+      [0.12, 0.16],
+      [-0.12, -0.16],
+      [0.12, -0.16],
+    ]) {
+      const leg = new THREE.Mesh(this.dogGeoms.leg, furMat);
+      leg.position.set(lx, 0.12, lz);
+      leg.castShadow = true;
+      bodyGroup.add(leg);
+    }
+
+    // Head, snout, button nose, floppy ears & happy eyes
+    const head = new THREE.Mesh(this.dogGeoms.head, furMat);
+    head.position.set(0, 0.52, 0.28);
+    head.castShadow = true;
+    bodyGroup.add(head);
+
+    const snout = new THREE.Mesh(this.dogGeoms.snout, furMat);
+    snout.position.set(0, 0.48, 0.44);
+    bodyGroup.add(snout);
+
+    const nose = new THREE.Mesh(this.dogGeoms.nose, this.itemMaterials.eye);
+    nose.position.set(0, 0.5, 0.53);
+    bodyGroup.add(nose);
+
+    for (const ex of [-0.17, 0.17]) {
+      const ear = new THREE.Mesh(this.dogGeoms.ear, earMat);
+      ear.position.set(ex, 0.54, 0.24);
+      ear.rotation.z = ex < 0 ? 0.35 : -0.35;
+      ear.castShadow = true;
+      bodyGroup.add(ear);
+    }
+
+    // Wagging upright tail pivot
+    const tailPivot = new THREE.Group();
+    tailPivot.position.set(0, 0.42, -0.28);
+    const tail = new THREE.Mesh(this.dogGeoms.tail, earMat);
+    tail.position.set(0, 0.12, -0.06);
+    tail.rotation.x = -0.45;
+    tail.castShadow = true;
+    tailPivot.add(tail);
+    bodyGroup.add(tailPivot);
+
+    root.add(bodyGroup);
+    this.scene.add(root);
+
+    return {
+      root,
+      bodyGroup,
+      tailPivot,
+      highlightRing,
+      ownedMaterials: [furMat, earMat, ringMat],
+    };
+  }
+
+  private removeDogRig(id: number): void {
+    const rig = this.dogRigs.get(id);
+    if (!rig) return;
+    this.scene.remove(rig.root);
+    for (const mat of rig.ownedMaterials) {
+      mat.dispose();
+    }
+    this.dogRigs.delete(id);
   }
 
   private buildParticlePool(): void {
@@ -1541,11 +1942,11 @@ export class CrumbAndCupRenderer {
 
       case 'croissant': {
         const pastry = new THREE.Mesh(
-          new THREE.TorusGeometry(0.22, 0.1, 10, 14, Math.PI * 1.15),
+          new THREE.TorusGeometry(0.24, 0.11, 10, 14, Math.PI * 1.15),
           this.itemMaterials.croissant,
         );
         pastry.rotation.x = Math.PI * 0.5;
-        pastry.position.y = 0.11;
+        pastry.position.y = 0.12;
         pastry.castShadow = true;
         group.add(pastry);
         break;
@@ -1553,11 +1954,11 @@ export class CrumbAndCupRenderer {
 
       case 'sourdough_loaf': {
         const loaf = new THREE.Mesh(
-          new THREE.SphereGeometry(0.32, 14, 12),
+          new THREE.SphereGeometry(0.34, 14, 12),
           this.itemMaterials.sourdough,
         );
-        loaf.scale.set(1.25, 0.72, 0.95);
-        loaf.position.y = 0.18;
+        loaf.scale.set(1.25, 0.74, 0.95);
+        loaf.position.y = 0.19;
         loaf.castShadow = true;
         group.add(loaf);
         break;
@@ -1612,8 +2013,8 @@ export class CrumbAndCupRenderer {
       const mesh = this.createItemMesh(item.kind, item.warm);
       const col = i % 4;
       const row = Math.floor(i / 4);
-      mesh.scale.setScalar(0.84);
-      mesh.position.set(-2.1 + col * 1.4, 0.02, row === 0 ? -0.22 : 0.22);
+      mesh.scale.setScalar(0.95);
+      mesh.position.set(-2.1 + col * 1.4, 0.04, row === 0 ? -0.18 : 0.24);
       rig.displayAnchor.add(mesh);
     }
     rig.currentDisplayKey = key;
@@ -1629,7 +2030,10 @@ export class CrumbAndCupRenderer {
   render(state: GameState): void {
     const t = state.timeElapsed;
 
-    // 1. Update stations (Smart Highlight, progress gauges, items, display stock)
+    // 0. Dynamic 07:00–19:00 sun, sky, and 17:30 string lights
+    this.updateDayLighting(state);
+
+    // 1. Update stations
     for (const station of state.stations) {
       const rig = this.stationRigs.get(station.id);
       if (!rig) continue;
@@ -1667,7 +2071,14 @@ export class CrumbAndCupRenderer {
         rig.flowersGroup.visible = station.isActive;
       }
       if (rig.waterDisc) {
-        rig.waterDisc.visible = station.isActive;
+        rig.waterDisc.position.y = station.isActive ? 0.33 : 0.29;
+      }
+      if (rig.waterRipple) {
+        rig.waterRipple.visible = station.isActive;
+        if (station.isActive) {
+          const rs = 0.88 + Math.sin(t * 3.2) * 0.14;
+          rig.waterRipple.scale.set(rs, rs, 1);
+        }
       }
       if (rig.signBoardMat && rig.lastActiveState !== station.isActive) {
         rig.signBoardMat.map = station.isActive
@@ -1683,7 +2094,7 @@ export class CrumbAndCupRenderer {
       }
     }
 
-    // 2. Update 2 Players
+    // 2. Update 2 Players with cheerful walk bob & visible carried items
     for (let i = 0; i < state.players.length; i += 1) {
       const player = state.players[i];
       const rig = this.playerRigs[i];
@@ -1698,14 +2109,14 @@ export class CrumbAndCupRenderer {
       rig.root.position.set(toX(player.x), onDeck ? 0.22 : 0, toZ(player.y));
       rig.bodyGroup.rotation.y = Math.atan2(player.facingX, player.facingY);
 
-      const bob = player.moving ? Math.abs(Math.sin(player.walkCycle)) * 0.12 : 0;
+      const bob = player.moving ? Math.abs(Math.sin(player.walkCycle)) * 0.14 : 0;
       const bounce = player.interactBounce * 0.12;
       rig.bodyGroup.position.y = bob + bounce;
 
       this.syncItemMesh(rig, player.heldItem);
     }
 
-    // 3. Sync 3D Customers & Order Bubbles
+    // 3. Sync 3D Customers, Order Bubbles (at counter ONLY!), and carried items in hands
     this.activeCustomerIds.clear();
     for (const customer of state.customers) {
       this.activeCustomerIds.add(customer.id);
@@ -1715,21 +2126,23 @@ export class CrumbAndCupRenderer {
         this.customerRigs.set(customer.id, rig);
       }
 
-      const isSeated =
-        customer.seatKind === 'table' &&
-        (customer.phase === 'waiting_order' || customer.phase === 'enjoying');
+      const isSeated = customer.phase === 'enjoying';
       const isWalking =
-        customer.phase === 'walking_in' || customer.phase === 'leaving';
+        customer.phase === 'walking_to_counter' ||
+        customer.phase === 'walking_to_table' ||
+        customer.phase === 'leaving';
 
       rig.root.position.set(toX(customer.x), isSeated ? 0.14 : 0, toZ(customer.y));
       rig.bodyGroup.rotation.y = Math.atan2(customer.facingX, customer.facingY);
       rig.bodyGroup.position.y = isWalking
-        ? Math.abs(Math.sin(customer.walkCycle)) * 0.1
+        ? Math.abs(Math.sin(customer.walkCycle)) * 0.13
         : 0;
 
-      if (customer.phase === 'waiting_order') {
+      this.syncItemMesh(rig, customer.carriedItem);
+
+      if (customer.phase === 'waiting_at_counter') {
         rig.bubbleSprite.visible = true;
-        rig.bubbleSprite.position.y = 2.38 + Math.sin(t * 3 + customer.id) * 0.08;
+        rig.bubbleSprite.position.y = 2.4 + Math.sin(t * 3 + customer.id) * 0.08;
         if (rig.currentBubbleKey !== customer.order) {
           rig.bubbleMat.map = this.orderBubbleTextures[customer.order];
           rig.bubbleMat.needsUpdate = true;
@@ -1754,19 +2167,43 @@ export class CrumbAndCupRenderer {
       }
     }
 
-    // 4. Ambient animations
+    // 4. Sync Cute 3D Dog Companions
+    this.activeDogIds.clear();
+    for (const dog of state.dogs) {
+      this.activeDogIds.add(dog.id);
+      let rig = this.dogRigs.get(dog.id);
+      if (!rig) {
+        rig = this.createDogRig(dog);
+        this.dogRigs.set(dog.id, rig);
+      }
+
+      rig.root.position.set(toX(dog.x), 0, toZ(dog.y));
+      rig.bodyGroup.rotation.y = Math.atan2(dog.facingX, dog.facingY);
+      const trotBob = Math.abs(Math.sin(dog.walkCycle)) * 0.08;
+      rig.bodyGroup.position.y = trotBob + dog.petBounce * 0.18;
+      rig.tailPivot.rotation.z = Math.sin(dog.tailWag) * 0.55;
+
+      const highlighted =
+        state.players[0].highlightedDogId === dog.id ||
+        state.players[1].highlightedDogId === dog.id;
+      rig.highlightRing.visible = highlighted;
+    }
+
+    for (const id of this.dogRigs.keys()) {
+      if (!this.activeDogIds.has(id)) {
+        this.removeDogRig(id);
+      }
+    }
+
+    // 5. Ambient animations
     if (this.ovenLight) {
       this.ovenLight.intensity = 2.2 + Math.sin(t * 7.5) * 0.35;
     }
     for (const tree of this.treeCanopies) {
       tree.group.rotation.z = Math.sin(t * 1.15 + tree.phase) * 0.032;
     }
-    for (let i = 0; i < this.garlandBulbs.length; i += 1) {
-      this.garlandBulbs[i].emissiveIntensity =
-        0.65 + Math.sin(t * 2.6 + i * 0.9) * 0.2;
-    }
 
-    // 5. Sync 3D particle pool (zero per-frame allocations)
+    // 6. Sync 3D particle pool (zero per-frame allocations)
     const count = Math.min(state.particles.length, MAX_PARTICLES);
     for (let i = 0; i < MAX_PARTICLES; i += 1) {
       const slot = this.particleSlots[i];
@@ -1819,6 +2256,9 @@ export class CrumbAndCupRenderer {
     }
     for (const id of [...this.customerRigs.keys()]) {
       this.removeCustomerRig(id);
+    }
+    for (const id of [...this.dogRigs.keys()]) {
+      this.removeDogRig(id);
     }
     for (const tex of this.textures) tex.dispose();
     for (const mat of this.materials) mat.dispose();

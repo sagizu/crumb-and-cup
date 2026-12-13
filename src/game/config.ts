@@ -1,8 +1,10 @@
 import type {
   DayDurationSeconds,
+  DayPeriod,
   ItemKind,
   MenuItemKind,
   StationKind,
+  Vec2,
 } from './types';
 
 export const WORLD_WIDTH = 1280;
@@ -19,19 +21,27 @@ export const YARD_BOUNDS = {
 export const DAY_DURATION_OPTIONS: readonly DayDurationSeconds[] = [480, 600, 720] as const;
 export const DEFAULT_DAY_DURATION: DayDurationSeconds = 480;
 
+export const DAY_START_MINUTES = 7 * 60; // 07:00 (420)
+export const DAY_END_MINUTES = 19 * 60; // 19:00 (1140)
+export const DAY_TOTAL_MINUTES = DAY_END_MINUTES - DAY_START_MINUTES; // 720 in-game minutes
+export const GARLAND_ON_MINUTES = 17 * 60 + 30; // 17:30 (1050)
+
 export const DAY_DURATION_LABELS: Record<DayDurationSeconds, string> = {
   480: '8 min (Classic)',
   600: '10 min (Balanced)',
   720: '12 min (Long)',
 };
 
+export const SETTINGS_STORAGE_KEY = 'crumb-and-cup:settings:v1';
+
 export const PLAYER_SPEED = 245; // px per second
 export const PLAYER_RADIUS = 20;
 export const SMART_SNAP_RANGE = 56;
 export const SMART_SNAP_LOOKAHEAD = 26;
+export const DOG_PET_RANGE = 68;
 
 /**
- * Sprint 2 Cozy Recipe Timings & Economy (SPEC.md Sections 3 & 4)
+ * Sprint 2 & 3 Cozy Recipe Timings & Economy (SPEC.md Sections 2, 3 & 4)
  * - Zero Stress: Customers NEVER have rage meters or walk out angry.
  * - No Burned Pastries: Pastries keep "fresh from the oven" warmth for 45s, then gently cool.
  */
@@ -63,14 +73,86 @@ export const COZY_BONUSES = {
   swiftTipCoins: 3,
   warmPastryTipCoins: 4,
   /** Customer enjoy time at a picnic table before leaving happily */
-  tableEnjoyDurationSec: 6.5,
+  tableEnjoyDurationSec: 7.5,
 } as const;
 
+/**
+ * 4 Time-of-Day Customer Waves (SPEC.md §2):
+ * - 07:00–11:00 Morning: joggers, dog owners, espresso, latte, warm croissants
+ * - 11:00–15:00 Midday: relaxed pace, freelancers, sourdough loaves to take home
+ * - 15:00–17:30 Afternoon: couples & families, lattes & sweet croissants
+ * - 17:30–19:00 Sunset: community evening glow under string lights
+ */
+export interface DayWaveConfig {
+  period: DayPeriod;
+  label: string;
+  spawnIntervalSec: number;
+  dogChance: number;
+  takeawayChance: number;
+  menuPool: readonly MenuItemKind[];
+}
+
+export const DAY_WAVES: Record<DayPeriod, DayWaveConfig> = {
+  morning: {
+    period: 'morning',
+    label: 'Morning',
+    spawnIntervalSec: 10.5,
+    dogChance: 0.55,
+    takeawayChance: 0.3,
+    menuPool: ['espresso_cup', 'latte_cup', 'croissant', 'espresso_cup', 'croissant'],
+  },
+  midday: {
+    period: 'midday',
+    label: 'Midday',
+    spawnIntervalSec: 13.0,
+    dogChance: 0.35,
+    takeawayChance: 0.5,
+    menuPool: ['sourdough_loaf', 'latte_cup', 'espresso_cup', 'sourdough_loaf', 'croissant'],
+  },
+  afternoon: {
+    period: 'afternoon',
+    label: 'Afternoon',
+    spawnIntervalSec: 11.5,
+    dogChance: 0.45,
+    takeawayChance: 0.3,
+    menuPool: ['latte_cup', 'croissant', 'latte_cup', 'croissant', 'sourdough_loaf'],
+  },
+  sunset: {
+    period: 'sunset',
+    label: 'Golden Hour',
+    spawnIntervalSec: 12.5,
+    dogChance: 0.5,
+    takeawayChance: 0.35,
+    menuPool: ['latte_cup', 'croissant', 'espresso_cup', 'sourdough_loaf'],
+  },
+};
+
+export function getDayPeriod(dayTimeMinutes: number): DayPeriod {
+  if (dayTimeMinutes < 11 * 60) return 'morning';
+  if (dayTimeMinutes < 15 * 60) return 'midday';
+  if (dayTimeMinutes < GARLAND_ON_MINUTES) return 'afternoon';
+  return 'sunset';
+}
+
+export function formatClockTime(dayTimeMinutes: number): string {
+  const clamped = Math.max(DAY_START_MINUTES, Math.min(DAY_END_MINUTES, Math.floor(dayTimeMinutes)));
+  const hours = Math.floor(clamped / 60);
+  const mins = clamped % 60;
+  return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+}
+
+/** 3 tidy queue spots along the front of the Serving Counter where ALL customers order */
+export const COUNTER_QUEUE_SLOTS: readonly Vec2[] = [
+  { x: 480, y: 394 },
+  { x: 392, y: 398 },
+  { x: 568, y: 398 },
+] as const;
+
 export const CUSTOMER_PACING = {
-  firstSpawnDelaySec: 2.5,
-  spawnIntervalSec: 11.5,
-  maxActiveCustomers: 4, // up to 3 seated tables + 1 takeaway at the counter
-  walkSpeed: 112,
+  firstSpawnDelaySec: 2.0,
+  maxActiveCustomers: 5, // up to 3 queued at counter + seated guests at picnic tables
+  walkSpeed: 118,
+  dogSpeed: 148,
   spawnX: WORLD_WIDTH * 0.5,
   spawnY: WORLD_HEIGHT + 28,
 } as const;
@@ -82,6 +164,13 @@ export const CUSTOMER_APPEARANCES = [
   { name: 'Yael', outfit: '#7C9A6E', hair: '#3B2820', skin: '#DFB08A' },
   { name: 'Ido', outfit: '#9B7FA8', hair: '#563928', skin: '#F2CCA8' },
   { name: 'Maya', outfit: '#D8835B', hair: '#2D211B', skin: '#F6D7BA' },
+] as const;
+
+export const DOG_APPEARANCES = [
+  { name: 'Biscuit', fur: '#E0B274', ear: '#B58044' },
+  { name: 'Mochi', fur: '#F5EAD6', ear: '#C9B396' },
+  { name: 'Maple', fur: '#C47D4E', ear: '#8A4F2B' },
+  { name: 'Olive', fur: '#8E735B', ear: '#5C4634' },
 ] as const;
 
 export const PALETTE = {
@@ -284,7 +373,7 @@ export const INITIAL_STATIONS: readonly StationBlueprint[] = [
     solid: true,
   },
 
-  // Dog Water Bowl on the lawn
+  // Dog Water Bowl on the lawn (starts with welcoming fresh water; refillable anytime)
   {
     id: 'dog_bowl',
     kind: 'dog_bowl',

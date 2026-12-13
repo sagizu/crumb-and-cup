@@ -12,59 +12,59 @@
   height: 100%;
 }
 
-/* Minimal, Airy Top HUD */
+/* Compact, Airy Top HUD — leaves the Crumb & Cup signboard 100% unobstructed */
 .hud-top {
   position: absolute;
-  top: 16px;
-  left: 20px;
-  right: 20px;
+  top: 10px;
+  left: 16px;
+  right: 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   pointer-events: none;
 }
 
 .hud-group {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   pointer-events: auto;
 }
 
 .hud-pill {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 14px;
+  gap: 7px;
+  padding: 5px 11px;
   border-radius: 999px;
   background: rgba(255, 251, 242, 0.88);
   backdrop-filter: blur(8px);
   color: #3b2a22;
-  border: 1.5px solid rgba(59, 42, 34, 0.25);
-  box-shadow: 0 6px 18px rgba(42, 31, 24, 0.12);
-  font-size: 13px;
+  border: 1.5px solid rgba(59, 42, 34, 0.24);
+  box-shadow: 0 5px 14px rgba(42, 31, 24, 0.12);
+  font-size: 12.5px;
   font-weight: 700;
 }
 
 .brand-pill {
   font-family: 'Fredoka', 'Nunito', sans-serif;
-  font-size: 15px;
+  font-size: 14px;
   letter-spacing: 0.2px;
   background: rgba(250, 243, 232, 0.94);
 }
 
 .brand-dot {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: #d97b59;
 }
 
 .status-badge {
-  padding: 2px 8px;
+  padding: 1.5px 7px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.4px;
@@ -80,28 +80,45 @@
   color: #8b3b24;
 }
 
+.status-badge.sunset {
+  background: #fae2be;
+  color: #8a4b1f;
+}
+
 .hud-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 7px 13px;
+  gap: 5px;
+  padding: 5px 11px;
   border-radius: 999px;
   background: rgba(255, 251, 242, 0.9);
   backdrop-filter: blur(8px);
   color: #3b2a22;
-  border: 1.5px solid rgba(59, 42, 34, 0.25);
-  box-shadow: 0 6px 18px rgba(42, 31, 24, 0.12);
-  font-size: 13px;
+  border: 1.5px solid rgba(59, 42, 34, 0.24);
+  box-shadow: 0 5px 14px rgba(42, 31, 24, 0.12);
+  font-size: 12.5px;
   font-weight: 700;
   transition: transform 0.12s ease, background-color 0.15s ease;
 }
 
 .hud-btn.icon-only {
-  width: 36px;
-  height: 36px;
+  width: 31px;
+  height: 31px;
   padding: 0;
-  font-size: 15px;
+  font-size: 14px;
+}
+
+.hud-btn.primary {
+  background: #d97b59;
+  border-color: #b85e3e;
+  color: #fffbf2;
+  padding: 9px 20px;
+  font-size: 14px;
+}
+
+.hud-btn.primary:hover {
+  background: #c86c4b;
 }
 
 .hud-btn:hover {
@@ -116,30 +133,30 @@
 /* Subtle floating toast at bottom-center (never obscures the yard) */
 .toast-anchor {
   position: absolute;
-  bottom: 18px;
+  bottom: 14px;
   left: 50%;
   transform: translateX(-50%);
   pointer-events: none;
 }
 
 .toast-pill {
-  padding: 6px 16px;
+  padding: 5px 15px;
   border-radius: 999px;
-  background: rgba(255, 251, 242, 0.86);
+  background: rgba(255, 251, 242, 0.88);
   backdrop-filter: blur(8px);
   border: 1.5px solid rgba(59, 42, 34, 0.2);
-  box-shadow: 0 6px 18px rgba(42, 31, 24, 0.12);
+  box-shadow: 0 6px 16px rgba(42, 31, 24, 0.12);
   color: #3b2a22;
   font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
 }
 
-/* Settings & Help Modal */
+/* Settings, Help & End-of-Day Modal */
 .modal-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(43, 30, 23, 0.4);
+  background: rgba(43, 30, 23, 0.42);
   backdrop-filter: blur(3px);
   display: flex;
   align-items: center;
@@ -210,18 +227,51 @@
 .controls-grid {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .control-row {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 10px 12px;
+  padding: 9px 12px;
   border-radius: 12px;
   background: #faf3e8;
   font-size: 12.5px;
   line-height: 1.5;
+}
+
+.summary-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 14px 0 20px;
+}
+
+.stat-box {
+  background: #faf3e8;
+  border: 1.5px solid rgba(59, 42, 34, 0.18);
+  border-radius: 14px;
+  padding: 12px 10px;
+  text-align: center;
+}
+
+.stat-value {
+  font-family: 'Fredoka', 'Nunito', sans-serif;
+  font-size: 22px;
+  margin-bottom: 2px;
+}
+
+.stat-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  opacity: 0.78;
+}
+
+.summary-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
 }
 
 .tag-swatch {

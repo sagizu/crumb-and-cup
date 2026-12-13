@@ -48,17 +48,17 @@
 
 ---
 
-## Sprint 3 — Full Day Cycle (`07:00–19:00`) & Cozy Atmosphere (Milestone 3)
-**Goal:** Full day clock with 8/10/12 min settings switch, dynamic golden-hour lighting + automatic string lights at 17:30, dog visitors with water bowl & petting, plant watering, and Open/Closed early-close sign.
+## Sprint 3 — Full Day Cycle (`07:00–19:00`), Counter Flow, Lighting & Dogs (Milestone 3)
+**Goal:** Refine the 3D scene & gameplay (counter-only ordering with self-seating guests, wider camera framing, crystal-clear glass display, richer Leafy Corner greenery & carried items) and deliver the full `07:00–19:00` day cycle (`8/10/12` min persisted in `localStorage`), dynamic daylight-to-sunset lighting + automatic `17:30` glowing string lights, dog companions (petting + water bowl), plant watering, and full cozy Web Audio.
 
 | ID | Agent | Task | Definition of Done | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| S3-1 | `game-designer` | Define 4 time-of-day customer waves (`07:00–11:00`, `11:00–15:00`, `15:00–17:30`, `17:30–19:00`) and dog/plant heart bonuses | Wave tables & bonuses in `config.ts` | TODO |
-| S3-2 | `game-developer` | Implement day clock (`480/600/720s`), Open/Closed sign, dog companions, water bowl & plant watering mechanics | Day progresses cleanly and pauses at 19:00 | TODO |
-| S3-3 | `ui-ux-artist` | Add Settings modal (8/10/12 min toggle, audio mute), dynamic daylight/sunset lighting, and 17:30 glowing string lights | Lighting transitions smoothly; string lights turn on at 17:30 | TODO |
-| S3-4 | `audio-juice-designer` | Add morning birdsong ambiance, watering splash, happy dog bark/heart particles, and garland twinkle | Ambient & interaction juice polished | TODO |
-| S3-5 | `code-reviewer` | Audit lighting perf, clock precision, and settings state persistence | Clean review sign-off | TODO |
-| S3-6 | `qa-engineer` | Verify 8/10/12 min settings, 17:30 lights, dog/plant loops in browser + CI green | All tests & CI green | TODO |
+| S3-1 | `game-designer` | Define 4 time-of-day customer waves (`07:00–11:00`, `11:00–15:00`, `15:00–17:30`, `17:30–19:00`), counter queue positions, and dog/plant Cozy Heart bonuses in `config.ts` & `types.ts` | Wave tables, dog names/colors, and counter queue slots exported cleanly | DONE |
+| S3-2 | `game-developer` | Implement counter-only ordering (self-seating to picnic tables & takeaway walkout), live `07:00–19:00` day clock (`480/600/720s`), early close via Open/Closed sign, dog companions (follow, drink from bowl, pet for Cozy Hearts), and `localStorage` settings persistence | Pure `engine.ts` simulates full day, counter queue, dogs, and end-of-day cleanly with passing Vitest tests | DONE |
+| S3-3 | `ui-ux-artist` | Pull 3D camera back 15–20% for full yard framing, compact top HUD (unobstructed "Crumb & Cup" sign), transparent glass display hood, upgraded dog water bowl & Leafy Corner plants/wildflowers, items visibly carried in player & customer hands, dynamic 07:00–19:00 sun/sky lighting, automatic 17:30 glowing garlands + point lights, 3D dogs, and live clock + End-of-Day card | Morning & 17:30+ sunset scenes both look warm, sharp, and unobstructed | DONE |
+| S3-4 | `audio-juice-designer` | Add cute gentle dog bark SFX, 17:30 garland-on shimmer, day-end bell, and rising steam wisps above hot cups & warm pastries (all respecting Mute) | Audio & particles trigger cleanly with zero autoplay warnings | DONE |
+| S3-5 | `code-reviewer` | Audit 60 FPS performance with garland lights/dogs/particles, clean Three.js disposal, and pure `engine.ts` separation | Clean review sign-off | DONE |
+| S3-6 | `qa-engineer` | Run `typecheck`, `test`, `build`, verify live 3D app in browser (0 console/WebGL errors), capture Morning + Sunset (>17:30 garlands ON) screenshots, push and confirm CI green | Both screenshots verified, all tests & GitHub Actions CI green | DONE |
 
 ---
 

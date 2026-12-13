@@ -165,6 +165,22 @@ export class CozyAudio {
         this.playTone(987, 987, 0.11, 'sine', 0.065, 0.06);
         this.playTone(1318, 1318, 0.18, 'sine', 0.07, 0.14);
         break;
+      case 'dog_bark':
+        // Cute, gentle, cheerful puppy double-yip!
+        this.playTone(340, 560, 0.09, 'triangle', 0.075, 0);
+        this.playTone(380, 620, 0.095, 'triangle', 0.065, 0.12);
+        break;
+      case 'garlands_on':
+        // Warm magical acoustic triad shimmer when string lights click on at 17:30
+        this.playTone(523, 523, 0.35, 'sine', 0.055, 0);
+        this.playTone(659, 659, 0.38, 'sine', 0.05, 0.08);
+        this.playTone(784, 784, 0.45, 'sine', 0.055, 0.16);
+        break;
+      case 'day_end':
+        // Soft twilight closing bell
+        this.playTone(587, 587, 0.36, 'sine', 0.065, 0);
+        this.playTone(440, 440, 0.55, 'sine', 0.06, 0.18);
+        break;
     }
   }
 }

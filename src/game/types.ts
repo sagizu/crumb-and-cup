@@ -2,6 +2,8 @@ export type PlayerId = 1 | 2;
 
 export type DayDurationSeconds = 480 | 600 | 720;
 
+export type DayPeriod = 'morning' | 'midday' | 'afternoon' | 'sunset';
+
 export type StationKind =
   | 'grinder'
   | 'espresso'
@@ -78,7 +80,12 @@ export interface StationState {
   isActive: boolean;
 }
 
-export type CustomerPhase = 'walking_in' | 'waiting_order' | 'enjoying' | 'leaving';
+export type CustomerPhase =
+  | 'walking_to_counter'
+  | 'waiting_at_counter'
+  | 'walking_to_table'
+  | 'enjoying'
+  | 'leaving';
 
 export type CustomerSeatKind = 'table' | 'takeaway';
 
@@ -93,8 +100,13 @@ export interface CustomerState {
   facingY: number;
   phase: CustomerPhase;
   seatKind: CustomerSeatKind;
-  targetStationId: string;
+  /** Queue slot index (0..2) in front of the Serving Counter while ordering */
+  counterSlot: number | null;
+  /** Assigned picnic table station ID once seated / heading to sit */
+  tableStationId: string | null;
   order: MenuItemKind;
+  /** Item physically carried in customer's hands (walking to table or leaving takeaway) */
+  carriedItem: HeldItem | null;
   /** Wait time in seconds — used only for swift-service tip bonus (ZERO rage/walkout) */
   waitTime: number;
   /** Remaining seconds enjoying their order at a picnic table */
@@ -104,6 +116,24 @@ export interface CustomerState {
   hairColor: string;
   skinColor: string;
   servedHappy: boolean;
+  hasDog: boolean;
+}
+
+export interface DogState {
+  id: number;
+  ownerId: number;
+  name: string;
+  x: number;
+  y: number;
+  facingX: number;
+  facingY: number;
+  walkCycle: number;
+  tailWag: number;
+  furColor: string;
+  earColor: string;
+  petted: boolean;
+  drankWater: boolean;
+  petBounce: number;
 }
 
 export interface PlayerState {
@@ -119,6 +149,8 @@ export interface PlayerState {
   heldItem: HeldItem | null;
   /** Station currently soft-highlighted via Smart Snap */
   highlightedStationId: string | null;
+  /** Dog currently within cozy petting range */
+  highlightedDogId: number | null;
   /** Brief animation timer on pickup/action */
   interactBounce: number;
   apronColor: string;
@@ -168,7 +200,10 @@ export type SoundEventKind =
   | 'oven_bell'
   | 'serve'
   | 'coins'
-  | 'wash';
+  | 'wash'
+  | 'dog_bark'
+  | 'garlands_on'
+  | 'day_end';
 
 export interface SoundEvent {
   kind: SoundEventKind;
@@ -179,18 +214,34 @@ export interface GameSettings {
   muted: boolean;
 }
 
+export interface InitialStateOptions extends Partial<GameSettings> {
+  /** Optional starting hour (7..19) for tests or sunset preview */
+  startHour?: number;
+}
+
 export interface GameState {
   timeElapsed: number;
   dayNumber: number;
+  /** In-game clock in minutes since midnight: 420 (07:00) -> 1140 (19:00) */
+  dayTimeMinutes: number;
+  /** True once 19:00 is reached (or day wrapped early via Open/Closed sign) */
+  dayEnded: boolean;
+  /** Automatically switches true at 17:30 (1050 minutes) */
+  garlandsOn: boolean;
   coins: number;
   cozyHearts: number;
   servedCount: number;
+  dailyCoins: number;
+  dailyHearts: number;
+  dailyServed: number;
   isOpen: boolean;
   settings: GameSettings;
   players: [PlayerState, PlayerState];
   stations: StationState[];
   customers: CustomerState[];
+  dogs: DogState[];
   nextCustomerId: number;
+  nextDogId: number;
   customerSpawnTimer: number;
   particles: Particle[];
   nextParticleId: number;
