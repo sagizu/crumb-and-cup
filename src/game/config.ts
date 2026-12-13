@@ -4,7 +4,9 @@ import type {
   ItemKind,
   MenuItemKind,
   StationKind,
+  UpgradeId,
   Vec2,
+  YardPropKind,
 } from './types';
 
 export const WORLD_WIDTH = 1280;
@@ -33,6 +35,7 @@ export const DAY_DURATION_LABELS: Record<DayDurationSeconds, string> = {
 };
 
 export const SETTINGS_STORAGE_KEY = 'crumb-and-cup:settings:v1';
+export const SAVE_STORAGE_KEY = 'crumb-and-cup:save:v1';
 
 export const PLAYER_SPEED = 245; // px per second
 export const PLAYER_RADIUS = 20;
@@ -399,3 +402,131 @@ export const ITEM_LABELS: Record<ItemKind, string> = {
   sourdough_loaf: 'Sourdough Loaf',
   empty_cup: 'Empty Cup',
 };
+
+/** Stations that players can freely move & arrange in Yard Decor Mode */
+export const MOVABLE_STATION_KINDS: ReadonlySet<StationKind> = new Set<StationKind>([
+  'picnic_table',
+  'planter',
+  'dog_bowl',
+  'open_sign',
+]);
+
+export const EXTRA_PICNIC_TABLE_BLUEPRINT: StationBlueprint = {
+  id: 'table_4',
+  kind: 'picnic_table',
+  label: 'Picnic Table 4',
+  x: 752,
+  y: 606,
+  w: 164,
+  h: 94,
+  solid: true,
+};
+
+export interface UpgradeDefinition {
+  id: UpgradeId;
+  name: string;
+  icon: string;
+  price: number;
+  description: string;
+  category: 'equipment' | 'yard';
+}
+
+export const UPGRADE_CATALOG: readonly UpgradeDefinition[] = [
+  {
+    id: 'faster_grinder',
+    name: 'Precision Burr Grinder',
+    icon: '⚙️',
+    price: 45,
+    description: 'Grinds beans 40% faster (0.9s) and speeds up Espresso extraction (2.4s).',
+    category: 'equipment',
+  },
+  {
+    id: 'bigger_oven',
+    name: 'Artisan Double-Stone Oven',
+    icon: '🔥',
+    price: 65,
+    description: 'Bakes faster, yields 6 Croissants per tray, and expands Pastry Display to 12.',
+    category: 'equipment',
+  },
+  {
+    id: 'extra_table',
+    name: '4th Wooden Picnic Table',
+    icon: '🪑',
+    price: 75,
+    description: 'Adds a 4th oak picnic table to the yard — freely movable in Decor Mode!',
+    category: 'yard',
+  },
+  {
+    id: 'umbrella_canopy',
+    name: 'Cream Linen Umbrellas',
+    icon: '⛱️',
+    price: 55,
+    description: 'Adds cozy shaded umbrellas to every picnic table (+1 bonus coin per seated guest).',
+    category: 'yard',
+  },
+  {
+    id: 'lush_planters',
+    name: 'Botanical Herb Corner',
+    icon: '🌿',
+    price: 40,
+    description: 'Adds blooming garden greenery and doubles daily Cozy Hearts from watering herbs.',
+    category: 'yard',
+  },
+  {
+    id: 'deluxe_dog_station',
+    name: 'Cozy Pup Treat Corner',
+    icon: '🐾',
+    price: 35,
+    description: 'Adds a dog cushion & treat jar by the water bowl (+2 Cozy Hearts from happy pups).',
+    category: 'yard',
+  },
+] as const;
+
+export interface YardPropDefinition {
+  kind: YardPropKind;
+  name: string;
+  icon: string;
+  price: number;
+  w: number;
+  h: number;
+  description: string;
+}
+
+export const YARD_PROP_CATALOG: readonly YardPropDefinition[] = [
+  {
+    kind: 'olive_pot',
+    name: 'Terracotta Olive Tree',
+    icon: '🪴',
+    price: 20,
+    w: 56,
+    h: 56,
+    description: 'A sunlit miniature olive tree in a warm terracotta planter.',
+  },
+  {
+    kind: 'flower_barrel',
+    name: 'Wildflower Oak Barrel',
+    icon: '🌼',
+    price: 25,
+    w: 62,
+    h: 62,
+    description: 'Rustic oak half-barrel overflowing with cozy seasonal blooms.',
+  },
+  {
+    kind: 'garden_bench',
+    name: 'Oak Garden Bench',
+    icon: '🪵',
+    price: 30,
+    w: 112,
+    h: 52,
+    description: 'A warm slatted wooden bench for guests waiting in the shade.',
+  },
+  {
+    kind: 'lantern_post',
+    name: 'Warm Lantern Post',
+    icon: '🏮',
+    price: 35,
+    w: 44,
+    h: 44,
+    description: 'Timber garden lantern that glows warmly at 17:30 golden hour!',
+  },
+] as const;

@@ -4,26 +4,34 @@ import {
   DAY_DURATION_LABELS,
   DAY_DURATION_OPTIONS,
   DAY_WAVES,
-  DEFAULT_DAY_DURATION,
   MENU_PRICES,
-  SETTINGS_STORAGE_KEY,
+  MOVABLE_STATION_KINDS,
+  UPGRADE_CATALOG,
+  YARD_PROP_CATALOG,
   formatClockTime,
   getDayPeriod,
 } from '../game/config';
 import {
+  buyUpgrade,
+  buyYardProp,
   createInitialState,
   endDayNow,
+  moveYardItem,
+  selectDecorItem,
   setDayDuration,
+  setDecorMode,
   setMuted,
   startNextDay,
   stepGame,
 } from '../game/engine';
 import { InputManager } from '../game/input';
 import { CrumbAndCupRenderer } from '../game/renderer';
+import { clearSavedGame, loadSavedGame, persistSavedGame } from '../game/save';
 import type {
   DayDurationSeconds,
-  GameSettings,
   GameState,
+  UpgradeId,
+  YardPropKind,
 } from '../game/types';
 import './App.css';
 
@@ -33,88 +41,106 @@ interface HudSnapshot {
   periodLabel: string;
   garlandsOn: boolean;
   dayEnded: boolean;
+  decorMode: boolean;
+  selectedDecorId: string | null;
   coins: number;
   cozyHearts: number;
   dailyCoins: number;
   dailyHearts: number;
   dailyServed: number;
   isOpen: boolean;
+  purchasedUpgrades: UpgradeId[];
+  yardPropCount: number;
   statusHint: string;
   connectedGamepads: number;
 }
 
 type ActiveModal = 'none' | 'settings' | 'help';
+type EndDayTab = 'summary' | 'shop';
 
-function loadSavedSettings(): GameSettings {
-  try {
-    const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) {
-      return { dayDurationSeconds: DEFAULT_DAY_DURATION, muted: false };
-    }
-    const parsed = JSON.parse(raw) as Partial<GameSettings>;
-    const validDuration =
-      parsed.dayDurationSeconds === 480 ||
-      parsed.dayDurationSeconds === 600 ||
-      parsed.dayDurationSeconds === 720
-        ? parsed.dayDurationSeconds
-        : DEFAULT_DAY_DURATION;
-    return {
-      dayDurationSeconds: validDuration,
-      muted: Boolean(parsed.muted),
-    };
-  } catch {
-    return { dayDurationSeconds: DEFAULT_DAY_DURATION, muted: false };
-  }
-}
-
-function saveSettings(settings: GameSettings): void {
-  try {
-    window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
-  } catch {
-    // Ignore storage quota or private-mode errors
-  }
-}
-
-function readStartHourParam(): number | undefined {
+function readUrlParams(): {
+  startHour?: number;
+  endOfDay: boolean;
+  bonusCoins: number;
+} {
   try {
     const params = new URLSearchParams(window.location.search);
-    const val = params.get('startHour');
-    if (!val) return undefined;
-    const parsed = Number(val);
-    return Number.isFinite(parsed) ? parsed : undefined;
+    const sh = params.get('startHour');
+    const parsedHour = sh !== null ? Number(sh) : NaN;
+    const bc = params.get('bonusCoins');
+    const parsedCoins = bc !== null ? Number(bc) : 0;
+    return {
+      startHour: Number.isFinite(parsedHour) ? parsedHour : undefined,
+      endOfDay: params.get('endOfDay') === '1',
+      bonusCoins:
+        Number.isFinite(parsedCoins) && parsedCoins > 0
+          ? Math.floor(parsedCoins)
+          : 0,
+    };
   } catch {
-    return undefined;
+    return { endOfDay: false, bonusCoins: 0 };
   }
+}
+
+function findDecorTargetAt(state: GameState, wx: number, wy: number): string | null {
+  for (const prop of state.yardProps) {
+    if (
+      wx >= prop.x - 16 &&
+      wx <= prop.x + prop.w + 16 &&
+      wy >= prop.y - 16 &&
+      wy <= prop.y + prop.h + 16
+    ) {
+      return prop.id;
+    }
+  }
+  for (const station of state.stations) {
+    if (!MOVABLE_STATION_KINDS.has(station.kind)) continue;
+    if (
+      wx >= station.x - 16 &&
+      wx <= station.x + station.w + 16 &&
+      wy >= station.y - 16 &&
+      wy <= station.y + station.h + 16
+    ) {
+      return station.id;
+    }
+  }
+  return null;
 }
 
 export function App() {
-  const savedSettingsRef = useRef<GameSettings | null>(null);
-  if (!savedSettingsRef.current) {
-    savedSettingsRef.current = loadSavedSettings();
-  }
-
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const rendererRef = useRef<CrumbAndCupRenderer | null>(null);
+  const draggingDecorRef = useRef<boolean>(false);
+
   const stateRef = useRef<GameState | null>(null);
   if (!stateRef.current) {
-    stateRef.current = createInitialState({
-      ...savedSettingsRef.current,
-      startHour: readStartHourParam(),
+    const savedData = loadSavedGame();
+    const urlOpts = readUrlParams();
+    const initial = createInitialState({
+      savedData,
+      startHour: urlOpts.endOfDay ? 19 : urlOpts.startHour,
     });
+    if (urlOpts.bonusCoins > 0) {
+      initial.coins += urlOpts.bonusCoins;
+    }
+    stateRef.current = initial;
   }
 
   const audioRef = useRef<CozyAudio | null>(null);
   if (!audioRef.current) {
     const audio = new CozyAudio();
-    audio.setMuted(savedSettingsRef.current.muted);
+    audio.setMuted(stateRef.current.settings.muted);
     audioRef.current = audio;
   }
 
   const [modal, setModal] = useState<ActiveModal>('none');
+  const [endDayTab, setEndDayTab] = useState<EndDayTab>('summary');
+  const [confirmReset, setConfirmReset] = useState(false);
   const [dayDuration, setDayDurationState] = useState<DayDurationSeconds>(
-    savedSettingsRef.current.dayDurationSeconds,
+    stateRef.current.settings.dayDurationSeconds,
   );
   const [muted, setMutedState] = useState<boolean>(
-    savedSettingsRef.current.muted,
+    stateRef.current.settings.muted,
   );
   const [hud, setHud] = useState<HudSnapshot>(() => {
     const s = stateRef.current!;
@@ -124,21 +150,38 @@ export function App() {
       periodLabel: DAY_WAVES[getDayPeriod(s.dayTimeMinutes)].label,
       garlandsOn: s.garlandsOn,
       dayEnded: s.dayEnded,
+      decorMode: s.decorMode,
+      selectedDecorId: s.selectedDecorId,
       coins: s.coins,
       cozyHearts: s.cozyHearts,
       dailyCoins: s.dailyCoins,
       dailyHearts: s.dailyHearts,
       dailyServed: s.dailyServed,
       isOpen: s.isOpen,
+      purchasedUpgrades: [...s.purchasedUpgrades],
+      yardPropCount: s.yardProps.length,
       statusHint: '',
       connectedGamepads: 0,
     };
   });
 
+  const flushPendingSounds = () => {
+    const state = stateRef.current;
+    if (!state) return;
+    for (const sound of state.pendingSounds) {
+      audioRef.current?.play(sound.kind);
+    }
+    state.pendingSounds.length = 0;
+  };
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setModal('none');
+        draggingDecorRef.current = false;
+        if (stateRef.current?.decorMode) {
+          setDecorMode(stateRef.current, false);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -150,6 +193,7 @@ export function App() {
     if (!canvas || !stateRef.current) return;
 
     const renderer = new CrumbAndCupRenderer(canvas, stateRef.current);
+    rendererRef.current = renderer;
     const handleResize = () => {
       renderer.resize(window.innerWidth, window.innerHeight);
     };
@@ -162,6 +206,7 @@ export function App() {
     let rafId = 0;
     let lastTs = performance.now();
     let hudTimer = 0;
+    let wasDayEnded = stateRef.current.dayEnded;
     const initialHint = stateRef.current.statusHint;
 
     const frame = (now: number) => {
@@ -171,6 +216,14 @@ export function App() {
       const snapshot = input.poll();
       const state = stateRef.current!;
       stepGame(state, snapshot, dt);
+
+      // Auto-save automatically whenever the day completes at 19:00
+      if (state.dayEnded && !wasDayEnded) {
+        wasDayEnded = true;
+        persistSavedGame(state);
+      } else if (!state.dayEnded) {
+        wasDayEnded = false;
+      }
 
       for (const sound of state.pendingSounds) {
         audioRef.current?.play(sound.kind);
@@ -192,12 +245,16 @@ export function App() {
             prev.periodLabel === periodLabel &&
             prev.garlandsOn === state.garlandsOn &&
             prev.dayEnded === state.dayEnded &&
+            prev.decorMode === state.decorMode &&
+            prev.selectedDecorId === state.selectedDecorId &&
             prev.coins === state.coins &&
             prev.cozyHearts === state.cozyHearts &&
             prev.dailyCoins === state.dailyCoins &&
             prev.dailyHearts === state.dailyHearts &&
             prev.dailyServed === state.dailyServed &&
             prev.isOpen === state.isOpen &&
+            prev.purchasedUpgrades.length === state.purchasedUpgrades.length &&
+            prev.yardPropCount === state.yardProps.length &&
             prev.statusHint === visibleHint &&
             prev.connectedGamepads === snapshot.connectedGamepads &&
             prev.dayNumber === state.dayNumber
@@ -210,12 +267,16 @@ export function App() {
             periodLabel,
             garlandsOn: state.garlandsOn,
             dayEnded: state.dayEnded,
+            decorMode: state.decorMode,
+            selectedDecorId: state.selectedDecorId,
             coins: state.coins,
             cozyHearts: state.cozyHearts,
             dailyCoins: state.dailyCoins,
             dailyHearts: state.dailyHearts,
             dailyServed: state.dailyServed,
             isOpen: state.isOpen,
+            purchasedUpgrades: [...state.purchasedUpgrades],
+            yardPropCount: state.yardProps.length,
             statusHint: visibleHint,
             connectedGamepads: snapshot.connectedGamepads,
           };
@@ -232,40 +293,157 @@ export function App() {
       window.removeEventListener('resize', handleResize);
       input.detach();
       renderer.dispose();
+      rendererRef.current = null;
     };
   }, []);
 
   const handleToggleMute = () => {
     const next = !muted;
     setMutedState(next);
-    if (stateRef.current) setMuted(stateRef.current, next);
+    if (stateRef.current) {
+      setMuted(stateRef.current, next);
+      persistSavedGame(stateRef.current);
+    }
     audioRef.current?.setMuted(next);
-    saveSettings({ dayDurationSeconds: dayDuration, muted: next });
   };
 
   const handleSelectDayDuration = (duration: DayDurationSeconds) => {
     setDayDurationState(duration);
-    if (stateRef.current) setDayDuration(stateRef.current, duration);
-    saveSettings({ dayDurationSeconds: duration, muted });
+    if (stateRef.current) {
+      setDayDuration(stateRef.current, duration);
+      persistSavedGame(stateRef.current);
+    }
   };
 
   const handleStartNextDay = () => {
     if (!stateRef.current) return;
     startNextDay(stateRef.current);
+    persistSavedGame(stateRef.current);
+    setEndDayTab('summary');
   };
 
   const handleWrapUpEarly = () => {
     if (!stateRef.current) return;
     endDayNow(stateRef.current);
-    audioRef.current?.play('day_end');
+    flushPendingSounds();
+    persistSavedGame(stateRef.current);
+    setEndDayTab('summary');
   };
+
+  const handleBuyUpgrade = (id: UpgradeId) => {
+    const state = stateRef.current;
+    if (!state) return;
+    if (buyUpgrade(state, id)) {
+      flushPendingSounds();
+      persistSavedGame(state);
+    }
+  };
+
+  const handleBuyProp = (kind: YardPropKind) => {
+    const state = stateRef.current;
+    if (!state) return;
+    const prop = buyYardProp(state, kind);
+    if (prop) {
+      flushPendingSounds();
+      persistSavedGame(state);
+    }
+  };
+
+  const handleEnterDecorMode = () => {
+    if (!stateRef.current) return;
+    setDecorMode(stateRef.current, true);
+  };
+
+  const handleExitDecorMode = () => {
+    draggingDecorRef.current = false;
+    if (!stateRef.current) return;
+    setDecorMode(stateRef.current, false);
+    persistSavedGame(stateRef.current);
+  };
+
+  const handleResetSave = () => {
+    clearSavedGame();
+    const fresh = createInitialState();
+    if (stateRef.current) {
+      Object.assign(stateRef.current, fresh);
+    }
+    setDayDurationState(fresh.settings.dayDurationSeconds);
+    setMutedState(fresh.settings.muted);
+    audioRef.current?.setMuted(fresh.settings.muted);
+    setConfirmReset(false);
+    setModal('none');
+  };
+
+  // Interactive 3D Ground Pointer Picking & Dragging in Yard Decor Mode
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const state = stateRef.current;
+    const renderer = rendererRef.current;
+    if (!state || !renderer || !state.decorMode) return;
+
+    const worldPos = renderer.screenToWorld(e.clientX, e.clientY);
+    if (!worldPos) return;
+
+    const hitId = findDecorTargetAt(state, worldPos.x, worldPos.y);
+    if (hitId) {
+      selectDecorItem(state, hitId);
+      draggingDecorRef.current = true;
+      return;
+    }
+
+    if (state.selectedDecorId) {
+      if (moveYardItem(state, state.selectedDecorId, worldPos.x, worldPos.y)) {
+        flushPendingSounds();
+        persistSavedGame(state);
+      }
+    }
+  };
+
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const state = stateRef.current;
+    const renderer = rendererRef.current;
+    if (
+      !state ||
+      !renderer ||
+      !state.decorMode ||
+      !draggingDecorRef.current ||
+      !state.selectedDecorId
+    ) {
+      return;
+    }
+
+    const worldPos = renderer.screenToWorld(e.clientX, e.clientY);
+    if (!worldPos) return;
+    if (moveYardItem(state, state.selectedDecorId, worldPos.x, worldPos.y)) {
+      state.pendingSounds.length = 0; // avoid spamming sound during smooth drag
+    }
+  };
+
+  const handleCanvasPointerUp = () => {
+    if (draggingDecorRef.current && stateRef.current) {
+      draggingDecorRef.current = false;
+      audioRef.current?.play('place_decor');
+      persistSavedGame(stateRef.current);
+    }
+  };
+
+  const selectedDecorLabel = hud.selectedDecorId
+    ? (stateRef.current?.stations.find((s) => s.id === hud.selectedDecorId)?.label ??
+      stateRef.current?.yardProps.find((p) => p.id === hud.selectedDecorId)?.label ??
+      null)
+    : null;
 
   return (
     <div className="app-shell">
       <canvas
         ref={canvasRef}
         className="game-canvas"
+        style={{ cursor: hud.decorMode ? 'grab' : 'default' }}
         aria-label="Crumb & Cup 3D Cozy Yard"
+        onPointerDown={handleCanvasPointerDown}
+        onPointerMove={handleCanvasPointerMove}
+        onPointerUp={handleCanvasPointerUp}
+        onPointerCancel={handleCanvasPointerUp}
+        onPointerLeave={handleCanvasPointerUp}
       />
 
       {/* Compact, Airy Top HUD */}
@@ -336,53 +514,176 @@ export function App() {
         </div>
       </header>
 
-      {/* Subtle floating action toast only after interaction */}
-      {hud.statusHint && !hud.dayEnded && (
+      {/* Interactive Yard Decor Mode Floating Bar */}
+      {hud.decorMode && (
+        <div className="decor-banner" role="region" aria-label="Yard Decor Mode">
+          <span>
+            🌿 <strong>Yard Decor Mode:</strong>{' '}
+            {selectedDecorLabel
+              ? `Selected ${selectedDecorLabel} — click or drag anywhere in the yard`
+              : 'Click any picnic table, planter, dog bowl, sign, or prop to move it'}
+          </span>
+          <button
+            type="button"
+            className="hud-btn"
+            onClick={handleExitDecorMode}
+          >
+            Back to Shop
+          </button>
+          <button
+            type="button"
+            className="hud-btn primary"
+            onClick={handleStartNextDay}
+          >
+            Open Day {hud.dayNumber + 1}
+          </button>
+        </div>
+      )}
+
+      {/* Subtle floating action toast */}
+      {hud.statusHint && (!hud.dayEnded || hud.decorMode) && (
         <div className="toast-anchor" role="status">
           <div className="toast-pill">{hud.statusHint}</div>
         </div>
       )}
 
-      {/* Timer-free Cozy End-of-Day Summary (19:00 or Early Close) */}
-      {hud.dayEnded && (
+      {/* Timer-free End-of-Day Summary & Upgrade Shop (19:00 or Early Close) */}
+      {hud.dayEnded && !hud.decorMode && (
         <div
           className="modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label="End of Day Summary"
+          aria-label="End of Day Summary & Shop"
         >
-          <div className="settings-card">
+          <div className="settings-card endday-card">
             <div className="settings-header">
               <h2 className="settings-title">
                 ✨ Day {hud.dayNumber} Complete!
               </h2>
-              <span className="status-badge sunset">No Timer · Relax</span>
+              <span className="status-badge sunset">No Timer · Auto-Saved</span>
             </div>
-            <p style={{ margin: 0, fontSize: '13.5px', lineHeight: 1.5 }}>
-              The string lights are glowing softly over Crumb &amp; Cup. Take a
-              breath and admire your cozy day before opening tomorrow morning.
-            </p>
-            <div className="summary-stats">
-              <div className="stat-box">
-                <div className="stat-value">☕ {hud.dailyServed}</div>
-                <div className="stat-label">Guests Served</div>
-              </div>
-              <div className="stat-box">
-                <div className="stat-value">🪙 +{hud.dailyCoins}</div>
-                <div className="stat-label">Coins Earned</div>
-              </div>
-              <div className="stat-box">
-                <div className="stat-value">♥ +{hud.dailyHearts}</div>
-                <div className="stat-label">Cozy Hearts</div>
-              </div>
+
+            <div className="tab-row">
+              <button
+                type="button"
+                className={`tab-btn ${endDayTab === 'summary' ? 'active' : ''}`}
+                onClick={() => setEndDayTab('summary')}
+              >
+                📊 Day Summary
+              </button>
+              <button
+                type="button"
+                className={`tab-btn ${endDayTab === 'shop' ? 'active' : ''}`}
+                onClick={() => setEndDayTab('shop')}
+              >
+                🛍️ Upgrade &amp; Decor Shop (🪙 {hud.coins})
+              </button>
             </div>
+
+            {endDayTab === 'summary' ? (
+              <>
+                <p style={{ margin: 0, fontSize: '13.5px', lineHeight: 1.5 }}>
+                  The string lights are glowing softly over Crumb &amp; Cup.
+                  Spend your coins on cozy upgrades, arrange your yard freely,
+                  and open tomorrow whenever you&apos;re ready.
+                </p>
+                <div className="summary-stats">
+                  <div className="stat-box">
+                    <div className="stat-value">☕ {hud.dailyServed}</div>
+                    <div className="stat-label">Guests Served</div>
+                  </div>
+                  <div className="stat-box">
+                    <div className="stat-value">🪙 +{hud.dailyCoins}</div>
+                    <div className="stat-label">Coins Earned</div>
+                  </div>
+                  <div className="stat-box">
+                    <div className="stat-value">♥ +{hud.dailyHearts}</div>
+                    <div className="stat-label">Cozy Hearts</div>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div>
+                <span className="settings-label">Cart &amp; Yard Upgrades</span>
+                <div className="shop-grid">
+                  {UPGRADE_CATALOG.map((upg) => {
+                    const owned = hud.purchasedUpgrades.includes(upg.id);
+                    const canAfford = hud.coins >= upg.price;
+                    return (
+                      <div
+                        key={upg.id}
+                        className={`shop-item ${owned ? 'owned' : ''}`}
+                      >
+                        <div>
+                          <div className="shop-item-head">
+                            <span>
+                              {upg.icon} {upg.name}
+                            </span>
+                          </div>
+                          <p className="shop-item-desc">{upg.description}</p>
+                        </div>
+                        {owned ? (
+                          <span className="owned-tag">Owned ✓</span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="buy-btn"
+                            disabled={!canAfford}
+                            onClick={() => handleBuyUpgrade(upg.id)}
+                          >
+                            Buy · 🪙 {upg.price}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <span className="settings-label">
+                  Placeable 3D Yard Decor (Move Freely in Decor Mode)
+                </span>
+                <div className="shop-grid">
+                  {YARD_PROP_CATALOG.map((prop) => {
+                    const canAfford = hud.coins >= prop.price;
+                    return (
+                      <div key={prop.kind} className="shop-item">
+                        <div>
+                          <div className="shop-item-head">
+                            <span>
+                              {prop.icon} {prop.name}
+                            </span>
+                          </div>
+                          <p className="shop-item-desc">{prop.description}</p>
+                        </div>
+                        <button
+                          type="button"
+                          className="buy-btn"
+                          disabled={!canAfford}
+                          onClick={() => handleBuyProp(prop.kind)}
+                        >
+                          Add · 🪙 {prop.price}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="summary-footer">
+              <button
+                type="button"
+                className="hud-btn"
+                onClick={handleEnterDecorMode}
+              >
+                🌿 Decorate Yard
+              </button>
               <button
                 type="button"
                 className="hud-btn primary"
                 onClick={handleStartNextDay}
               >
-                Open Day {hud.dayNumber + 1} (07:00)
+                ☀️ Open Day {hud.dayNumber + 1} (07:00)
               </button>
             </div>
           </div>
@@ -429,7 +730,7 @@ export function App() {
                 </div>
                 <div className="control-row">
                   <div>
-                    <strong>🥐 Croissants ×4 ({MENU_PRICES.croissant} coins):</strong> Dough Bench
+                    <strong>🥐 Croissants ({MENU_PRICES.croissant} coins):</strong> Dough Bench
                     (Action <code>Q</code> / <code>/</code>) → Stone Oven (10s) → Glass Display
                     (stays warm 45s!)
                   </div>
@@ -486,7 +787,10 @@ export function App() {
           role="dialog"
           aria-modal="true"
           aria-label="Game Settings"
-          onClick={() => setModal('none')}
+          onClick={() => {
+            setModal('none');
+            setConfirmReset(false);
+          }}
         >
           <div className="settings-card" onClick={(e) => e.stopPropagation()}>
             <div className="settings-header">
@@ -494,7 +798,10 @@ export function App() {
               <button
                 type="button"
                 className="hud-btn"
-                onClick={() => setModal('none')}
+                onClick={() => {
+                  setModal('none');
+                  setConfirmReset(false);
+                }}
               >
                 Close
               </button>
@@ -502,7 +809,7 @@ export function App() {
 
             <div className="settings-section">
               <span className="settings-label">
-                Day Length (07:00–19:00 · Saved Automatically)
+                Day Length (07:00–19:00 · Auto-Saved)
               </span>
               <div className="duration-grid">
                 {DAY_DURATION_OPTIONS.map((option) => (
@@ -536,6 +843,39 @@ export function App() {
                   </div>
                 </div>
               </div>
+            </div>
+
+            <div className="settings-section" style={{ marginBottom: 0 }}>
+              <span className="settings-label">Saved Progress</span>
+              {!confirmReset ? (
+                <button
+                  type="button"
+                  className="hud-btn danger"
+                  onClick={() => setConfirmReset(true)}
+                >
+                  Reset Saved Café Progress
+                </button>
+              ) : (
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <span style={{ fontSize: '12.5px', fontWeight: 700 }}>
+                    Start fresh from Day 1?
+                  </span>
+                  <button
+                    type="button"
+                    className="hud-btn primary"
+                    onClick={handleResetSave}
+                  >
+                    Yes, Reset
+                  </button>
+                  <button
+                    type="button"
+                    className="hud-btn"
+                    onClick={() => setConfirmReset(false)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>

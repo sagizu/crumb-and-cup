@@ -1,4 +1,5 @@
 import {
+  CART_BOUNDS,
   COUNTER_QUEUE_SLOTS,
   COZY_BONUSES,
   CROISSANT_BATCH_SIZE,
@@ -12,20 +13,24 @@ import {
   DISPLAY_CASE_CAPACITY,
   DOG_APPEARANCES,
   DOG_PET_RANGE,
+  EXTRA_PICNIC_TABLE_BLUEPRINT,
   GARLAND_ON_MINUTES,
   INITIAL_STATIONS,
   ITEM_LABELS,
   MENU_PRICES,
+  MOVABLE_STATION_KINDS,
   PALETTE,
   PLAYER_RADIUS,
   PLAYER_SPEED,
   PROCESS_TIMES,
   SMART_SNAP_LOOKAHEAD,
   SMART_SNAP_RANGE,
+  UPGRADE_CATALOG,
   WARM_PASTRY_DURATION,
   WORLD_HEIGHT,
   WORLD_WIDTH,
   YARD_BOUNDS,
+  YARD_PROP_CATALOG,
   getDayPeriod,
 } from './config';
 import type {
@@ -43,12 +48,30 @@ import type {
   PlayerInputFrame,
   PlayerState,
   Rect,
+  SaveDataV1,
   SoundEventKind,
   StationState,
+  UpgradeId,
+  Vec2,
+  YardProp,
+  YardPropKind,
 } from './types';
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
+}
+
+export function hasUpgrade(state: GameState, id: UpgradeId): boolean {
+  return state.purchasedUpgrades.includes(id);
+}
+
+function rectsOverlap(a: Rect, b: Rect, pad = 0): boolean {
+  return (
+    a.x < b.x + b.w + pad &&
+    a.x + a.w + pad > b.x &&
+    a.y < b.y + b.h + pad &&
+    a.y + a.h + pad > b.y
+  );
 }
 
 function isMenuItem(kind: ItemKind): kind is MenuItemKind {
@@ -242,13 +265,14 @@ function petDog(state: GameState, player: PlayerState, dog: DogState): void {
   dog.petBounce = 1;
   const firstPet = !dog.petted;
   dog.petted = true;
+  const heartBonus = hasUpgrade(state, 'deluxe_dog_station') ? 2 : 1;
   if (firstPet) {
-    state.cozyHearts += 1;
-    state.dailyHearts += 1;
+    state.cozyHearts += heartBonus;
+    state.dailyHearts += heartBonus;
   }
   emitSound(state, 'dog_bark');
   state.statusHint = firstPet
-    ? `${player.name} petted ${dog.name}! (+1 Cozy Heart)`
+    ? `${player.name} petted ${dog.name}! (+${heartBonus} Cozy Heart${heartBonus > 1 ? 's' : ''})`
     : `${dog.name} wags happily at ${player.name}!`;
   for (let i = 0; i < 2; i += 1) {
     spawnParticle(
@@ -336,6 +360,14 @@ function serveCounterCustomer(
     bonusTags.push('Warm Oven +4');
   }
 
+  // Dine-in customers carry their own order to a free picnic table; Takeaway customers stroll out happy!
+  const freeTable =
+    customer.seatKind === 'table' ? findFreePicnicTable(state) : null;
+  if (freeTable && hasUpgrade(state, 'umbrella_canopy')) {
+    tip += 1;
+    bonusTags.push('Shade +1');
+  }
+
   const totalCoins = basePrice + tip;
   state.coins += totalCoins;
   state.dailyCoins += totalCoins;
@@ -351,9 +383,6 @@ function serveCounterCustomer(
   customer.carriedItem = deliveredItem;
   customer.servedHappy = true;
 
-  // Dine-in customers carry their own order to a free picnic table; Takeaway customers stroll out happy!
-  const freeTable =
-    customer.seatKind === 'table' ? findFreePicnicTable(state) : null;
   if (freeTable) {
     customer.tableStationId = freeTable.id;
     customer.phase = 'walking_to_table';
@@ -450,7 +479,10 @@ function handlePickupOrDrop(
         return;
       }
       if (!player.heldItem && !station.item) {
-        startStationProcess(station, PROCESS_TIMES.grindBeans, 'ground_coffee');
+        const grindDur = hasUpgrade(state, 'faster_grinder')
+          ? PROCESS_TIMES.grindBeans * 0.6
+          : PROCESS_TIMES.grindBeans;
+        startStationProcess(station, grindDur, 'ground_coffee');
         emitSound(state, 'grind');
         state.statusHint = `${player.name} is grinding fresh coffee beans...`;
         return;
@@ -482,9 +514,12 @@ function handlePickupOrDrop(
       }
       if (player.heldItem?.kind === 'ground_coffee' && !station.item) {
         player.heldItem = null;
-        startStationProcess(station, PROCESS_TIMES.brewEspresso, 'espresso_cup');
+        const brewDur = hasUpgrade(state, 'faster_grinder')
+          ? PROCESS_TIMES.brewEspresso * 0.8
+          : PROCESS_TIMES.brewEspresso;
+        startStationProcess(station, brewDur, 'espresso_cup');
         emitSound(state, 'brew');
-        state.statusHint = `${player.name} started brewing Espresso (3s)...`;
+        state.statusHint = `${player.name} started brewing Espresso (${brewDur.toFixed(1)}s)...`;
         return;
       }
       state.statusHint = 'Bring Ground Coffee from the Bean Grinder to brew Espresso';
@@ -559,24 +594,22 @@ function handlePickupOrDrop(
       }
       if (!station.item && player.heldItem?.kind === 'croissant_tray_raw') {
         player.heldItem = null;
-        startStationProcess(
-          station,
-          PROCESS_TIMES.bakeCroissants,
-          'croissant_tray_baked',
-        );
+        const bakeDur = hasUpgrade(state, 'bigger_oven')
+          ? 7.0
+          : PROCESS_TIMES.bakeCroissants;
+        startStationProcess(station, bakeDur, 'croissant_tray_baked');
         emitSound(state, 'drop');
-        state.statusHint = `${player.name} slid a Croissant Tray into the Stone Oven (10s)...`;
+        state.statusHint = `${player.name} slid a Croissant Tray into the Stone Oven (${bakeDur}s)...`;
         return;
       }
       if (!station.item && player.heldItem?.kind === 'sourdough_dough') {
         player.heldItem = null;
-        startStationProcess(
-          station,
-          PROCESS_TIMES.bakeSourdough,
-          'sourdough_loaf',
-        );
+        const bakeDur = hasUpgrade(state, 'bigger_oven')
+          ? 8.5
+          : PROCESS_TIMES.bakeSourdough;
+        startStationProcess(station, bakeDur, 'sourdough_loaf');
         emitSound(state, 'drop');
-        state.statusHint = `${player.name} slid Sourdough Dough into the Stone Oven (12s)...`;
+        state.statusHint = `${player.name} slid Sourdough Dough into the Stone Oven (${bakeDur}s)...`;
         return;
       }
       state.statusHint = 'Bring a Croissant Tray or Sourdough Dough from the Dough Bench';
@@ -584,13 +617,20 @@ function handlePickupOrDrop(
     }
 
     case 'display_case': {
+      const displayCap = hasUpgrade(state, 'bigger_oven')
+        ? 12
+        : DISPLAY_CASE_CAPACITY;
+      const batchSize = hasUpgrade(state, 'bigger_oven')
+        ? 6
+        : CROISSANT_BATCH_SIZE;
+
       if (player.heldItem?.kind === 'croissant_tray_baked') {
-        const space = DISPLAY_CASE_CAPACITY - station.displayStock.length;
+        const space = displayCap - station.displayStock.length;
         if (space <= 0) {
           state.statusHint = 'Pastry Display is full of delicious bakes!';
           return;
         }
-        const toAdd = Math.min(CROISSANT_BATCH_SIZE, space);
+        const toAdd = Math.min(batchSize, space);
         const warmTimer = player.heldItem.warmTimer ?? WARM_PASTRY_DURATION;
         const isWarm = player.heldItem.warm ?? true;
         for (let i = 0; i < toAdd; i += 1) {
@@ -613,7 +653,7 @@ function handlePickupOrDrop(
         (player.heldItem.kind === 'croissant' ||
           player.heldItem.kind === 'sourdough_loaf')
       ) {
-        if (station.displayStock.length >= DISPLAY_CASE_CAPACITY) {
+        if (station.displayStock.length >= displayCap) {
           state.statusHint = 'Pastry Display is full!';
           return;
         }
@@ -745,7 +785,10 @@ function handleStationAction(
   switch (station.kind) {
     case 'grinder': {
       if (!station.item) {
-        startStationProcess(station, PROCESS_TIMES.grindBeans, 'ground_coffee');
+        const grindDur = hasUpgrade(state, 'faster_grinder')
+          ? PROCESS_TIMES.grindBeans * 0.6
+          : PROCESS_TIMES.grindBeans;
+        startStationProcess(station, grindDur, 'ground_coffee');
         emitSound(state, 'grind');
         state.statusHint = `${player.name} is grinding fresh coffee beans...`;
       } else {
@@ -806,13 +849,14 @@ function handleStationAction(
       const firstWater = !station.isActive;
       station.isActive = true;
       station.actionPulse = 1;
+      const heartBonus = hasUpgrade(state, 'lush_planters') ? 2 : 1;
       if (firstWater) {
-        state.cozyHearts += 1;
-        state.dailyHearts += 1;
+        state.cozyHearts += heartBonus;
+        state.dailyHearts += heartBonus;
       }
       emitSound(state, 'water');
       state.statusHint = firstWater
-        ? `${player.name} watered the yard herbs! (+1 Cozy Heart)`
+        ? `${player.name} watered the yard herbs! (+${heartBonus} Cozy Heart${heartBonus > 1 ? 's' : ''})`
         : `${player.name} misted the herbs gently`;
       for (let i = 0; i < 4; i += 1) {
         spawnParticle(
@@ -889,14 +933,16 @@ export function endDayNow(state: GameState): void {
   state.isOpen = false;
   const sign = state.stations.find((s) => s.kind === 'open_sign');
   if (sign) sign.isActive = false;
-  emitSound(state, 'day_end');
-  state.statusHint = `Day ${state.dayNumber} wrapped up! Time to relax with zero timer.`;
+  emitSound(state, 'celebration');
+  state.statusHint = `Day ${state.dayNumber} wrapped up! Browse upgrades or decorate the yard with zero timer.`;
 }
 
 export function startNextDay(state: GameState): void {
   state.dayNumber += 1;
   state.dayTimeMinutes = DAY_START_MINUTES;
   state.dayEnded = false;
+  state.decorMode = false;
+  state.selectedDecorId = null;
   state.garlandsOn = false;
   state.isOpen = true;
   state.dailyCoins = 0;
@@ -1229,10 +1275,11 @@ function stepCustomersAndDogs(state: GameState, dt: number): void {
     } else if (headingToBowl && dogBowl) {
       dog.drankWater = true;
       dog.petBounce = 1;
-      state.cozyHearts += 1;
-      state.dailyHearts += 1;
+      const heartBonus = hasUpgrade(state, 'deluxe_dog_station') ? 2 : 1;
+      state.cozyHearts += heartBonus;
+      state.dailyHearts += heartBonus;
       emitSound(state, 'dog_bark');
-      state.statusHint = `${dog.name} drank fresh water from the bowl! (+1 Cozy Heart)`;
+      state.statusHint = `${dog.name} drank fresh water from the bowl! (+${heartBonus} Cozy Heart${heartBonus > 1 ? 's' : ''})`;
       spawnParticle(
         state,
         'heart',
@@ -1259,12 +1306,317 @@ function stepCustomersAndDogs(state: GameState, dt: number): void {
   }
 }
 
+function ensureExtraTableStation(state: GameState): void {
+  if (state.stations.some((s) => s.id === EXTRA_PICNIC_TABLE_BLUEPRINT.id)) {
+    return;
+  }
+  const bp = EXTRA_PICNIC_TABLE_BLUEPRINT;
+  let spawnX = bp.x;
+  let spawnY = bp.y;
+
+  if (!isValidDecorPlacement(state, bp.id, spawnX, spawnY, bp.w, bp.h, false)) {
+    let found = false;
+    for (let y = 440; y <= YARD_BOUNDS.maxY - bp.h; y += 36) {
+      for (let x = YARD_BOUNDS.minX + 12; x <= YARD_BOUNDS.maxX - bp.w - 12; x += 44) {
+        if (isValidDecorPlacement(state, bp.id, x, y, bp.w, bp.h, false)) {
+          spawnX = x;
+          spawnY = y;
+          found = true;
+          break;
+        }
+      }
+      if (found) break;
+    }
+  }
+
+  state.stations.push({
+    id: bp.id,
+    kind: bp.kind,
+    label: bp.label,
+    x: spawnX,
+    y: spawnY,
+    w: bp.w,
+    h: bp.h,
+    solid: bp.solid,
+    item: null,
+    displayStock: [],
+    progress: 0,
+    processDuration: 0,
+    processingOutput: null,
+    isWashing: false,
+    actionPulse: 1,
+    isActive: false,
+  });
+}
+
+export function setDecorMode(state: GameState, enabled: boolean): void {
+  state.decorMode = enabled;
+  if (!enabled) {
+    state.selectedDecorId = null;
+  }
+}
+
+export function selectDecorItem(state: GameState, id: string | null): void {
+  state.selectedDecorId = id;
+}
+
+export function isValidDecorPlacement(
+  state: GameState,
+  ignoreId: string,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  checkPlayers = true,
+): boolean {
+  if (
+    x < YARD_BOUNDS.minX ||
+    y < YARD_BOUNDS.minY ||
+    x + w > YARD_BOUNDS.maxX ||
+    y + h > YARD_BOUNDS.maxY
+  ) {
+    return false;
+  }
+
+  // Keep the unified coffee cart + generous side entrances + front counter queue clear!
+  const cartNoGo: Rect = {
+    x: CART_BOUNDS.x - 40,
+    y: CART_BOUNDS.y - 18,
+    w: CART_BOUNDS.w + 80,
+    h: CART_BOUNDS.h + 84,
+  };
+  const candidate: Rect = { x, y, w, h };
+  if (rectsOverlap(candidate, cartNoGo, 0)) {
+    return false;
+  }
+
+  // Prevent soft-locking either player inside placed furniture
+  if (checkPlayers) {
+    for (const player of state.players) {
+      if (distancePointToRect(player.x, player.y, candidate) < player.radius + 8) {
+        return false;
+      }
+    }
+  }
+
+  for (const station of state.stations) {
+    if (station.id === ignoreId) continue;
+    if (rectsOverlap(candidate, station, 10)) {
+      return false;
+    }
+  }
+
+  for (const prop of state.yardProps) {
+    if (prop.id === ignoreId) continue;
+    if (rectsOverlap(candidate, prop, 10)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+export function moveYardItem(
+  state: GameState,
+  itemId: string,
+  centerX: number,
+  centerY: number,
+): boolean {
+  const station = state.stations.find(
+    (s) => s.id === itemId && MOVABLE_STATION_KINDS.has(s.kind),
+  );
+  if (station) {
+    const nx = Math.round(clamp(centerX - station.w * 0.5, YARD_BOUNDS.minX, YARD_BOUNDS.maxX - station.w));
+    const ny = Math.round(clamp(centerY - station.h * 0.5, YARD_BOUNDS.minY, YARD_BOUNDS.maxY - station.h));
+    if (!isValidDecorPlacement(state, station.id, nx, ny, station.w, station.h)) {
+      return false;
+    }
+    station.x = nx;
+    station.y = ny;
+    station.actionPulse = 1;
+    emitSound(state, 'place_decor');
+    state.statusHint = `Moved ${station.label} to its new cozy spot!`;
+    for (let i = 0; i < 3; i += 1) {
+      spawnParticle(
+        state,
+        'sparkle',
+        nx + station.w * 0.5 + (i - 1) * 18,
+        ny + station.h * 0.5,
+        (i - 1) * 12,
+        -24,
+        0.75,
+        8,
+        PALETTE.gold,
+      );
+    }
+    return true;
+  }
+
+  const prop = state.yardProps.find((p) => p.id === itemId);
+  if (prop) {
+    const nx = Math.round(clamp(centerX - prop.w * 0.5, YARD_BOUNDS.minX, YARD_BOUNDS.maxX - prop.w));
+    const ny = Math.round(clamp(centerY - prop.h * 0.5, YARD_BOUNDS.minY, YARD_BOUNDS.maxY - prop.h));
+    if (!isValidDecorPlacement(state, prop.id, nx, ny, prop.w, prop.h)) {
+      return false;
+    }
+    prop.x = nx;
+    prop.y = ny;
+    emitSound(state, 'place_decor');
+    state.statusHint = `Placed ${prop.label} in the yard!`;
+    for (let i = 0; i < 3; i += 1) {
+      spawnParticle(
+        state,
+        'sparkle',
+        nx + prop.w * 0.5 + (i - 1) * 14,
+        ny + prop.h * 0.5,
+        (i - 1) * 10,
+        -24,
+        0.75,
+        8,
+        PALETTE.gold,
+      );
+    }
+    return true;
+  }
+
+  return false;
+}
+
+export function buyUpgrade(state: GameState, upgradeId: UpgradeId): boolean {
+  if (hasUpgrade(state, upgradeId)) {
+    return false;
+  }
+  const def = UPGRADE_CATALOG.find((u) => u.id === upgradeId);
+  if (!def || state.coins < def.price) {
+    return false;
+  }
+
+  state.coins -= def.price;
+  state.purchasedUpgrades.push(upgradeId);
+
+  if (upgradeId === 'extra_table') {
+    ensureExtraTableStation(state);
+  }
+
+  emitSound(state, 'purchase');
+  state.statusHint = `Unlocked ${def.name}!`;
+  for (let i = 0; i < 5; i += 1) {
+    spawnParticle(
+      state,
+      'sparkle',
+      WORLD_WIDTH * 0.5 + (i - 2) * 32,
+      360,
+      (i - 2) * 16,
+      -30,
+      1.0,
+      9,
+      PALETTE.gold,
+    );
+  }
+  return true;
+}
+
+export function buyYardProp(state: GameState, kind: YardPropKind): YardProp | null {
+  const def = YARD_PROP_CATALOG.find((p) => p.kind === kind);
+  if (!def || state.coins < def.price) {
+    return null;
+  }
+
+  // Find a pleasant open spot in the sunny yard
+  const candidateSpots: Vec2[] = [
+    { x: 108, y: 400 },
+    { x: 1080, y: 400 },
+    { x: 420, y: 500 },
+    { x: 800, y: 500 },
+    { x: 160, y: 630 },
+    { x: 1040, y: 630 },
+    { x: 560, y: 640 },
+    { x: 740, y: 640 },
+  ];
+
+  let chosen: Vec2 | null = null;
+  for (const spot of candidateSpots) {
+    if (isValidDecorPlacement(state, '', spot.x, spot.y, def.w, def.h)) {
+      chosen = spot;
+      break;
+    }
+  }
+  if (!chosen) {
+    // Fallback grid scan in southern yard
+    for (let y = 440; y <= YARD_BOUNDS.maxY - def.h; y += 44) {
+      for (let x = YARD_BOUNDS.minX + 12; x <= YARD_BOUNDS.maxX - def.w - 12; x += 48) {
+        if (isValidDecorPlacement(state, '', x, y, def.w, def.h)) {
+          chosen = { x, y };
+          break;
+        }
+      }
+      if (chosen) break;
+    }
+  }
+
+  if (!chosen) {
+    state.statusHint = 'Yard is wonderfully full! Try moving an item first.';
+    return null;
+  }
+
+  state.coins -= def.price;
+  const prop: YardProp = {
+    id: `prop_${state.nextPropId++}`,
+    kind: def.kind,
+    label: def.name,
+    x: chosen.x,
+    y: chosen.y,
+    w: def.w,
+    h: def.h,
+  };
+  state.yardProps.push(prop);
+  emitSound(state, 'purchase');
+  state.statusHint = `Added ${def.name} to your yard! Click Decorate Yard to move it anywhere.`;
+  spawnParticle(
+    state,
+    'sparkle',
+    prop.x + prop.w * 0.5,
+    prop.y + prop.h * 0.5,
+    0,
+    -26,
+    0.9,
+    9,
+    PALETTE.gold,
+  );
+  return prop;
+}
+
+export function serializeSaveState(state: GameState): SaveDataV1 {
+  const stationPositions: Record<string, Vec2> = {};
+  for (const station of state.stations) {
+    if (MOVABLE_STATION_KINDS.has(station.kind)) {
+      stationPositions[station.id] = { x: station.x, y: station.y };
+    }
+  }
+  return {
+    version: 1,
+    dayNumber: state.dayNumber,
+    coins: state.coins,
+    cozyHearts: state.cozyHearts,
+    servedCount: state.servedCount,
+    settings: { ...state.settings },
+    purchasedUpgrades: [...state.purchasedUpgrades],
+    stationPositions,
+    yardProps: state.yardProps.map((p) => ({ ...p })),
+  };
+}
+
 export function createInitialState(
   overrides?: InitialStateOptions,
 ): GameState {
+  const saved = overrides?.savedData ?? null;
+
   const settings: GameSettings = {
-    dayDurationSeconds: overrides?.dayDurationSeconds ?? DEFAULT_DAY_DURATION,
-    muted: overrides?.muted ?? false,
+    dayDurationSeconds:
+      overrides?.dayDurationSeconds ??
+      saved?.settings.dayDurationSeconds ??
+      DEFAULT_DAY_DURATION,
+    muted: overrides?.muted ?? saved?.settings.muted ?? false,
   };
 
   const startMinutes =
@@ -1343,18 +1695,23 @@ export function createInitialState(
 
   const state: GameState = {
     timeElapsed: 0,
-    dayNumber: 1,
+    dayNumber: saved?.dayNumber ?? 1,
     dayTimeMinutes: startMinutes,
     dayEnded: startMinutes >= DAY_END_MINUTES,
     garlandsOn: startMinutes >= GARLAND_ON_MINUTES,
-    coins: 0,
-    cozyHearts: 3,
-    servedCount: 0,
+    decorMode: false,
+    selectedDecorId: null,
+    coins: saved?.coins ?? 0,
+    cozyHearts: saved?.cozyHearts ?? 3,
+    servedCount: saved?.servedCount ?? 0,
     dailyCoins: 0,
     dailyHearts: 0,
     dailyServed: 0,
     isOpen: startMinutes < DAY_END_MINUTES,
     settings,
+    purchasedUpgrades: saved ? Array.from(new Set(saved.purchasedUpgrades)) : [],
+    yardProps: [],
+    nextPropId: 1,
     players,
     stations,
     customers: [],
@@ -1367,6 +1724,53 @@ export function createInitialState(
     statusHint: 'Welcome to Crumb & Cup! Press ? anytime for recipes & controls.',
     pendingSounds: [],
   };
+
+  // Hydrate extra picnic table, validated saved movable station coordinates & validated yard props
+  if (hasUpgrade(state, 'extra_table')) {
+    ensureExtraTableStation(state);
+  }
+  if (saved?.stationPositions) {
+    for (const station of state.stations) {
+      if (!MOVABLE_STATION_KINDS.has(station.kind)) continue;
+      const pos = saved.stationPositions[station.id];
+      if (
+        pos &&
+        Number.isFinite(pos.x) &&
+        Number.isFinite(pos.y) &&
+        isValidDecorPlacement(state, station.id, pos.x, pos.y, station.w, station.h, false)
+      ) {
+        station.x = pos.x;
+        station.y = pos.y;
+      }
+    }
+  }
+  if (saved?.yardProps) {
+    let maxPropNum = 0;
+    for (const prop of saved.yardProps) {
+      const def = YARD_PROP_CATALOG.find((d) => d.kind === prop.kind);
+      if (!def) continue;
+      if (
+        Number.isFinite(prop.x) &&
+        Number.isFinite(prop.y) &&
+        isValidDecorPlacement(state, prop.id, prop.x, prop.y, def.w, def.h, false)
+      ) {
+        state.yardProps.push({
+          id: prop.id,
+          kind: def.kind,
+          label: def.name,
+          x: prop.x,
+          y: prop.y,
+          w: def.w,
+          h: def.h,
+        });
+        const parsedNum = Number(prop.id.replace('prop_', ''));
+        if (Number.isFinite(parsedNum) && parsedNum > maxPropNum) {
+          maxPropNum = parsedNum;
+        }
+      }
+    }
+    state.nextPropId = maxPropNum + 1;
+  }
 
   // Seed gentle drifting leaves
   for (let i = 0; i < 6; i += 1) {
@@ -1406,6 +1810,7 @@ function stepPlayerMovement(
   player: PlayerState,
   input: PlayerInputFrame,
   stations: readonly StationState[],
+  props: readonly YardProp[],
   dt: number,
 ): void {
   let mx = input.moveX;
@@ -1439,6 +1844,9 @@ function stepPlayerMovement(
     if (station.solid) {
       resolveCircleRectCollision(player, station);
     }
+  }
+  for (const prop of props) {
+    resolveCircleRectCollision(player, prop);
   }
 
   player.x = clamp(player.x, YARD_BOUNDS.minX + player.radius, YARD_BOUNDS.maxX - player.radius);
@@ -1480,8 +1888,8 @@ export function stepGame(
   }
 
   // 1. Move both players + gently cool held warm pastries
-  stepPlayerMovement(state.players[0], input.p1, state.stations, dt);
-  stepPlayerMovement(state.players[1], input.p2, state.stations, dt);
+  stepPlayerMovement(state.players[0], input.p1, state.stations, state.yardProps, dt);
+  stepPlayerMovement(state.players[1], input.p2, state.stations, state.yardProps, dt);
   resolvePlayerSeparation(state.players[0], state.players[1]);
   tickWarmth(state.players[0].heldItem, dt);
   tickWarmth(state.players[1].heldItem, dt);
@@ -1491,6 +1899,9 @@ export function stepGame(
       if (station.solid) {
         resolveCircleRectCollision(player, station);
       }
+    }
+    for (const prop of state.yardProps) {
+      resolveCircleRectCollision(player, prop);
     }
     player.x = clamp(player.x, YARD_BOUNDS.minX + player.radius, YARD_BOUNDS.maxX - player.radius);
     player.y = clamp(player.y, YARD_BOUNDS.minY + player.radius, YARD_BOUNDS.maxY - player.radius);

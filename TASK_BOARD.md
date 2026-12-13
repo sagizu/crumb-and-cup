@@ -67,9 +67,9 @@
 
 | ID | Agent | Task | Definition of Done | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| S4-1 | `game-designer` | Balance upgrade catalog (faster grinder, bigger oven, extra picnic table, potted plants, umbrellas) & prices | Upgrade definitions in `config.ts` | TODO |
-| S4-2 | `game-developer` | Implement upgrade effects, yard decor move/place mode, and `localStorage` save/load | Progress, coins, day-length preference, and yard layout persist across reloads | TODO |
-| S4-3 | `ui-ux-artist` | Build cozy End-of-Day summary card, Upgrade Shop modal, and Decor Mode overlay | Clear, warm paper-style React UI | TODO |
-| S4-4 | `audio-juice-designer` | Add end-of-day celebration chime, purchase sound, and furniture placement thump/sparkles | Cozy polish complete | TODO |
-| S4-5 | `code-reviewer` | Final architecture, accessibility, and persistence safety review | Clean review sign-off | TODO |
-| S4-6 | `qa-engineer` | Full regression test (day cycle → summary → buy upgrade → move table → reload), browser verification & CI green | All tests & CI green | TODO |
+| S4-1 | `game-designer` | Balance upgrade catalog (faster grinder, bigger oven, extra picnic table, umbrellas, botanical corner, dog station, yard props) & prices | Upgrade & decor definitions in `config.ts` & `types.ts` | DONE |
+| S4-2 | `game-developer` | Implement upgrade effects, yard decor move/place validation, and `localStorage` save/load (`save.ts`) | Progress, coins, day-length preference, upgrades, and yard layout persist across reloads; unit tests pass | DONE |
+| S4-3 | `ui-ux-artist` | Build cozy End-of-Day summary card, Upgrade & Decor Shop modal, interactive 3D Yard Decor Mode (click/drag placement + 3D umbrellas/props/4th table) | Clear, warm paper-style React UI & live 3D upgrades/decor placement | DONE |
+| S4-4 | `audio-juice-designer` | Add end-of-day celebration chime, purchase sound, and furniture placement thump/sparkles | Cozy polish complete | DONE |
+| S4-5 | `code-reviewer` | Final architecture, 60 FPS, disposal, and persistence safety review | Clean review sign-off | DONE |
+| S4-6 | `qa-engineer` | Full regression test (day cycle → summary → buy upgrade → move table → reload persistence), browser verification & CI green | All tests & CI green | DONE |

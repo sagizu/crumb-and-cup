@@ -1,0 +1,169 @@
+import {
+  DEFAULT_DAY_DURATION,
+  SAVE_STORAGE_KEY,
+  SETTINGS_STORAGE_KEY,
+  UPGRADE_CATALOG,
+  YARD_PROP_CATALOG,
+} from './config';
+import { serializeSaveState } from './engine';
+import type {
+  GameSettings,
+  GameState,
+  SaveDataV1,
+  UpgradeId,
+  Vec2,
+  YardProp,
+  YardPropKind,
+} from './types';
+
+const VALID_UPGRADES = new Set<string>(UPGRADE_CATALOG.map((u) => u.id));
+const PROP_DEF_BY_KIND = new Map(YARD_PROP_CATALOG.map((p) => [p.kind, p]));
+
+function sanitizeSettings(raw: Partial<GameSettings> | undefined): GameSettings {
+  const dur = raw?.dayDurationSeconds;
+  return {
+    dayDurationSeconds:
+      dur === 480 || dur === 600 || dur === 720 ? dur : DEFAULT_DAY_DURATION,
+    muted: Boolean(raw?.muted),
+  };
+}
+
+function sanitizeFiniteInt(value: unknown, min: number, fallback: number): number {
+  if (typeof value === 'number' && Number.isFinite(value) && value >= min) {
+    return Math.floor(value);
+  }
+  return fallback;
+}
+
+export function loadSavedGame(): SaveDataV1 | null {
+  if (typeof window === 'undefined') return null;
+
+  // 1. Try primary SaveDataV1 payload in its own try/catch so malformed JSON still falls back cleanly
+  try {
+    const raw = window.localStorage.getItem(SAVE_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<SaveDataV1>;
+      if (parsed && parsed.version === 1) {
+        const purchasedUpgrades = Array.isArray(parsed.purchasedUpgrades)
+          ? Array.from(
+              new Set(
+                parsed.purchasedUpgrades.filter(
+                  (u): u is UpgradeId =>
+                    typeof u === 'string' && VALID_UPGRADES.has(u),
+                ),
+              ),
+            )
+          : [];
+
+        const stationPositions: Record<string, Vec2> = {};
+        if (parsed.stationPositions && typeof parsed.stationPositions === 'object') {
+          for (const [id, pos] of Object.entries(parsed.stationPositions)) {
+            if (
+              pos &&
+              typeof pos.x === 'number' &&
+              typeof pos.y === 'number' &&
+              Number.isFinite(pos.x) &&
+              Number.isFinite(pos.y)
+            ) {
+              stationPositions[id] = { x: pos.x, y: pos.y };
+            }
+          }
+        }
+
+        const seenPropIds = new Set<string>();
+        const yardProps: YardProp[] = [];
+        if (Array.isArray(parsed.yardProps)) {
+          for (const p of parsed.yardProps) {
+            if (
+              !p ||
+              typeof p.id !== 'string' ||
+              seenPropIds.has(p.id) ||
+              typeof p.kind !== 'string' ||
+              typeof p.x !== 'number' ||
+              typeof p.y !== 'number' ||
+              !Number.isFinite(p.x) ||
+              !Number.isFinite(p.y)
+            ) {
+              continue;
+            }
+            const def = PROP_DEF_BY_KIND.get(p.kind as YardPropKind);
+            if (!def) continue;
+            seenPropIds.add(p.id);
+            yardProps.push({
+              id: p.id,
+              kind: def.kind,
+              label: def.name,
+              x: p.x,
+              y: p.y,
+              w: def.w,
+              h: def.h,
+            });
+          }
+        }
+
+        return {
+          version: 1,
+          dayNumber: sanitizeFiniteInt(parsed.dayNumber, 1, 1),
+          coins: sanitizeFiniteInt(parsed.coins, 0, 0),
+          cozyHearts: sanitizeFiniteInt(parsed.cozyHearts, 0, 3),
+          servedCount: sanitizeFiniteInt(parsed.servedCount, 0, 0),
+          settings: sanitizeSettings(parsed.settings),
+          purchasedUpgrades,
+          stationPositions,
+          yardProps,
+        };
+      }
+    }
+  } catch {
+    // Fall through to legacy settings fallback
+  }
+
+  // 2. Fallback migration from legacy settings-only storage key
+  try {
+    const legacySettingsRaw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (legacySettingsRaw) {
+      const legacySettings = sanitizeSettings(
+        JSON.parse(legacySettingsRaw) as Partial<GameSettings>,
+      );
+      return {
+        version: 1,
+        dayNumber: 1,
+        coins: 0,
+        cozyHearts: 3,
+        servedCount: 0,
+        settings: legacySettings,
+        purchasedUpgrades: [],
+        stationPositions: {},
+        yardProps: [],
+      };
+    }
+  } catch {
+    // Ignore corrupt or unavailable localStorage
+  }
+
+  return null;
+}
+
+export function persistSavedGame(state: GameState): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const payload = serializeSaveState(state);
+    window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
+    window.localStorage.setItem(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify(payload.settings),
+    );
+  } catch {
+    // Ignore storage quota / private mode errors
+  }
+}
+
+export function clearSavedGame(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(SAVE_STORAGE_KEY);
+    window.localStorage.removeItem(SETTINGS_STORAGE_KEY);
+  } catch {
+    // Ignore errors
+  }
+}

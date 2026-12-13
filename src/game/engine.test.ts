@@ -6,6 +6,7 @@ import {
   DAY_END_MINUTES,
   DAY_START_MINUTES,
   DEFAULT_DAY_DURATION,
+  EXTRA_PICNIC_TABLE_BLUEPRINT,
   GARLAND_ON_MINUTES,
   MENU_PRICES,
   PROCESS_TIMES,
@@ -15,9 +16,14 @@ import {
   getDayPeriod,
 } from './config';
 import {
+  buyUpgrade,
+  buyYardProp,
   createInitialState,
   endDayNow,
   findSmartSnapStation,
+  hasUpgrade,
+  moveYardItem,
+  serializeSaveState,
   setDayDuration,
   spawnCustomer,
   startNextDay,
@@ -329,5 +335,100 @@ describe('Crumb & Cup — Engine & Sprint 3 Full Day Loop', () => {
     expect(state.settings.dayDurationSeconds).toBe(720);
     endDayNow(state);
     expect(state.dayEnded).toBe(true);
+  });
+
+  it('buys upgrades & yard props, moves furniture freely (blocking cart overlap), and round-trips save/load cleanly', () => {
+    const state = createInitialState();
+    state.coins = 300;
+    state.dayNumber = 3;
+    setDayDuration(state, 600);
+
+    // 1. Purchase Bigger Oven + Extra Picnic Table + Linen Umbrellas
+    expect(buyUpgrade(state, 'bigger_oven')).toBe(true);
+    expect(buyUpgrade(state, 'bigger_oven')).toBe(false); // cannot buy twice
+    expect(buyUpgrade(state, 'extra_table')).toBe(true);
+    expect(buyUpgrade(state, 'umbrella_canopy')).toBe(true);
+    expect(hasUpgrade(state, 'extra_table')).toBe(true);
+    expect(state.stations.some((s) => s.id === 'table_4')).toBe(true);
+
+    // 2. Purchase a Yard Prop (Terracotta Olive Tree)
+    const prop = buyYardProp(state, 'olive_pot');
+    expect(prop).not.toBeNull();
+    expect(state.yardProps).toHaveLength(1);
+
+    // 3. Move table_1 to a valid open yard spot, and reject placing it on top of the coffee cart
+    expect(moveYardItem(state, 'table_1', 640, 220)).toBe(false); // overlaps cart!
+    expect(moveYardItem(state, 'table_1', 270, 610)).toBe(true);
+    const table1 = state.stations.find((s) => s.id === 'table_1')!;
+    expect(table1.x + table1.w * 0.5).toBeCloseTo(270, 0);
+    expect(table1.y + table1.h * 0.5).toBeCloseTo(610, 0);
+
+    // 4. Serialize & re-hydrate into a brand-new state (simulating page reload from localStorage)
+    const snapshot = serializeSaveState(state);
+    const reloaded = createInitialState({ savedData: snapshot });
+
+    expect(reloaded.dayNumber).toBe(3);
+    expect(reloaded.coins).toBe(state.coins);
+    expect(reloaded.settings.dayDurationSeconds).toBe(600);
+    expect(reloaded.purchasedUpgrades).toEqual([
+      'bigger_oven',
+      'extra_table',
+      'umbrella_canopy',
+    ]);
+    expect(reloaded.stations.some((s) => s.id === 'table_4')).toBe(true);
+    expect(reloaded.yardProps).toHaveLength(1);
+    expect(reloaded.yardProps[0].kind).toBe('olive_pot');
+
+    const reloadedTable1 = reloaded.stations.find((s) => s.id === 'table_1')!;
+    expect(reloadedTable1.x).toBe(table1.x);
+    expect(reloadedTable1.y).toBe(table1.y);
+  });
+
+  it('guards against player soft-locks, narrow cart entrances, and tampered save positions', () => {
+    const state = createInitialState();
+    state.coins = 200;
+
+    // Extra table blueprint must sit strictly inside YARD_BOUNDS
+    expect(EXTRA_PICNIC_TABLE_BLUEPRINT.y + EXTRA_PICNIC_TABLE_BLUEPRINT.h).toBeLessThanOrEqual(
+      YARD_BOUNDS.maxY,
+    );
+
+    // Reject placing table_1 on top of Player 1 standing in the yard
+    state.players[0].x = 260;
+    state.players[0].y = 620;
+    expect(moveYardItem(state, 'table_1', 260, 620)).toBe(false);
+
+    // Reject squeezing the right cart side entrance (cartNoGo extends to x=1024)
+    expect(moveYardItem(state, 'planter', 1010, 260)).toBe(false);
+
+    // Relocate extra_table automatically if another table occupies its default spot
+    expect(
+      moveYardItem(
+        state,
+        'table_2',
+        EXTRA_PICNIC_TABLE_BLUEPRINT.x + EXTRA_PICNIC_TABLE_BLUEPRINT.w * 0.5,
+        EXTRA_PICNIC_TABLE_BLUEPRINT.y + EXTRA_PICNIC_TABLE_BLUEPRINT.h * 0.5,
+      ),
+    ).toBe(true);
+    expect(buyUpgrade(state, 'extra_table')).toBe(true);
+    const table4 = state.stations.find((s) => s.id === 'table_4')!;
+    expect(table4.x !== EXTRA_PICNIC_TABLE_BLUEPRINT.x || table4.y !== EXTRA_PICNIC_TABLE_BLUEPRINT.y).toBe(true);
+
+    // Tampered save placing table_1 inside the coffee cart & an out-of-bounds prop is rejected safely
+    const tampered = serializeSaveState(state);
+    tampered.stationPositions.table_1 = { x: 500, y: 200 }; // inside cart!
+    tampered.yardProps.push({
+      id: 'prop_99',
+      kind: 'olive_pot',
+      label: 'Bad Prop',
+      x: 500,
+      y: 200,
+      w: 56,
+      h: 56,
+    });
+    const safeReload = createInitialState({ savedData: tampered });
+    const safeTable1 = safeReload.stations.find((s) => s.id === 'table_1')!;
+    expect(safeTable1.y).toBeGreaterThan(400); // stayed at safe default
+    expect(safeReload.yardProps.some((p) => p.id === 'prop_99')).toBe(false);
   });
 });

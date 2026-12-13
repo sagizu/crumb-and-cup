@@ -187,6 +187,42 @@ export interface Particle {
   color: string;
 }
 
+export type UpgradeId =
+  | 'faster_grinder'
+  | 'bigger_oven'
+  | 'extra_table'
+  | 'umbrella_canopy'
+  | 'lush_planters'
+  | 'deluxe_dog_station';
+
+export type YardPropKind =
+  | 'olive_pot'
+  | 'garden_bench'
+  | 'lantern_post'
+  | 'flower_barrel';
+
+export interface YardProp {
+  id: string;
+  kind: YardPropKind;
+  label: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface SaveDataV1 {
+  version: 1;
+  dayNumber: number;
+  coins: number;
+  cozyHearts: number;
+  servedCount: number;
+  settings: GameSettings;
+  purchasedUpgrades: UpgradeId[];
+  stationPositions: Record<string, Vec2>;
+  yardProps: YardProp[];
+}
+
 export type SoundEventKind =
   | 'pickup'
   | 'drop'
@@ -203,7 +239,10 @@ export type SoundEventKind =
   | 'wash'
   | 'dog_bark'
   | 'garlands_on'
-  | 'day_end';
+  | 'day_end'
+  | 'purchase'
+  | 'place_decor'
+  | 'celebration';
 
 export interface SoundEvent {
   kind: SoundEventKind;
@@ -217,6 +256,8 @@ export interface GameSettings {
 export interface InitialStateOptions extends Partial<GameSettings> {
   /** Optional starting hour (7..19) for tests or sunset preview */
   startHour?: number;
+  /** Optional persisted save snapshot to hydrate */
+  savedData?: SaveDataV1 | null;
 }
 
 export interface GameState {
@@ -228,6 +269,10 @@ export interface GameState {
   dayEnded: boolean;
   /** Automatically switches true at 17:30 (1050 minutes) */
   garlandsOn: boolean;
+  /** True while players are freely arranging tables & yard props */
+  decorMode: boolean;
+  /** Currently selected station or prop ID in Decor Mode */
+  selectedDecorId: string | null;
   coins: number;
   cozyHearts: number;
   servedCount: number;
@@ -236,6 +281,9 @@ export interface GameState {
   dailyServed: number;
   isOpen: boolean;
   settings: GameSettings;
+  purchasedUpgrades: UpgradeId[];
+  yardProps: YardProp[];
+  nextPropId: number;
   players: [PlayerState, PlayerState];
   stations: StationState[];
   customers: CustomerState[];

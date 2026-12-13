@@ -181,6 +181,24 @@ export class CozyAudio {
         this.playTone(587, 587, 0.36, 'sine', 0.065, 0);
         this.playTone(440, 440, 0.55, 'sine', 0.06, 0.18);
         break;
+      case 'purchase':
+        // Warm joyful upgrade chime
+        this.playTone(587, 587, 0.14, 'triangle', 0.075, 0);
+        this.playTone(740, 740, 0.16, 'triangle', 0.07, 0.07);
+        this.playTone(880, 880, 0.24, 'sine', 0.08, 0.14);
+        break;
+      case 'place_decor':
+        // Cozy wooden thump + gentle sparkle
+        this.playTone(190, 120, 0.1, 'triangle', 0.085, 0);
+        this.playTone(720, 840, 0.1, 'sine', 0.05, 0.05);
+        break;
+      case 'celebration':
+        // Relaxed end-of-day warm arpeggio
+        this.playTone(523, 523, 0.26, 'sine', 0.065, 0);
+        this.playTone(659, 659, 0.28, 'sine', 0.06, 0.1);
+        this.playTone(784, 784, 0.32, 'sine', 0.06, 0.2);
+        this.playTone(1046, 1046, 0.45, 'sine', 0.065, 0.3);
+        break;
     }
   }
 }
