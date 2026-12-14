@@ -9,9 +9,12 @@ import {
 } from './config';
 import {
   createAwningTexture,
+  createComboBubbleTexture,
+  createGaugeDialTexture,
   createGrassTexture,
   createGravelTexture,
   createOrderBubbleTexture,
+  createPoliteByeBubbleTexture,
   createProgressRingTexture,
   createSignTexture,
   createTerracottaTexture,
@@ -54,6 +57,11 @@ interface StationRig {
   highlightMat: THREE.MeshBasicMaterial;
   progressSprite?: THREE.Sprite;
   progressRing?: ProgressRingTexture;
+  steamProgressSprite?: THREE.Sprite;
+  steamProgressRing?: ProgressRingTexture;
+  grinderBody?: THREE.Group;
+  steamPitcherGroup?: THREE.Group;
+  steamFoamCap?: THREE.Mesh;
   currentItemKey: string | null;
   currentDisplaySnapshot: { kind: ItemKind; warm: boolean }[];
   baseY: number;
@@ -92,7 +100,7 @@ interface CustomerRig {
   heldAnchor: THREE.Group;
   bubbleSprite: THREE.Sprite;
   bubbleMat: THREE.SpriteMaterial;
-  currentBubbleKey: MenuItemKind | 'happy' | null;
+  currentBubbleKey: string | null;
   currentItemKey: string | null;
   ownedMaterials: THREE.Material[];
 }
@@ -185,7 +193,14 @@ export class CrumbAndCupRenderer {
   private ovenLight: THREE.PointLight | null = null;
   private openSignTexOpen: THREE.CanvasTexture;
   private openSignTexClosed: THREE.CanvasTexture;
+  private gaugeDialTex: THREE.CanvasTexture;
+  private politeByeTex: THREE.CanvasTexture;
+  private readonly comboBubbleCache = new Map<string, THREE.CanvasTexture>();
   private readonly orderBubbleTextures: Record<MenuItemKind | 'happy', THREE.CanvasTexture>;
+  private readonly projectVec = new THREE.Vector3();
+  private readonly projectScreenOut: Vec2 = { x: 0, y: 0 };
+  private viewWidth = 1280;
+  private viewHeight = 800;
 
   private readonly itemMaterials: Record<string, THREE.MeshStandardMaterial> = {};
   private readonly warmAuraMat: THREE.MeshBasicMaterial;
@@ -241,6 +256,8 @@ export class CrumbAndCupRenderer {
     this.openSignTexClosed = this.trackTex(
       createSignTexture('CLOSED', '#A65239', '#FFFBF2', 'See you soon!'),
     );
+    this.gaugeDialTex = this.trackTex(createGaugeDialTexture());
+    this.politeByeTex = this.trackTex(createPoliteByeBubbleTexture());
 
     this.orderBubbleTextures = {
       espresso_cup: this.trackTex(createOrderBubbleTexture('espresso_cup')),
@@ -971,7 +988,6 @@ export class CrumbAndCupRenderer {
     const progressCapable = new Set([
       'grinder',
       'espresso',
-      'frother',
       'dough_bench',
       'stone_oven',
       'sink',
@@ -986,10 +1002,10 @@ export class CrumbAndCupRenderer {
     const isInsideCart =
       station.kind === 'grinder' ||
       station.kind === 'espresso' ||
-      station.kind === 'frother' ||
       station.kind === 'dough_bench' ||
       station.kind === 'stone_oven' ||
       station.kind === 'sink' ||
+      station.kind === 'compost' ||
       station.kind === 'counter' ||
       station.kind === 'display_case';
 
@@ -1025,6 +1041,11 @@ export class CrumbAndCupRenderer {
     let signBoardMat: THREE.MeshStandardMaterial | undefined;
     let progressSprite: THREE.Sprite | undefined;
     let progressRing: ProgressRingTexture | undefined;
+    let steamProgressSprite: THREE.Sprite | undefined;
+    let steamProgressRing: ProgressRingTexture | undefined;
+    let grinderBody: THREE.Group | undefined;
+    let steamPitcherGroup: THREE.Group | undefined;
+    let steamFoamCap: THREE.Mesh | undefined;
 
     const addCabinet = (h = 1.0, topMat: THREE.Material = marbleMat) => {
       const body = new THREE.Mesh(
@@ -1048,101 +1069,335 @@ export class CrumbAndCupRenderer {
 
       switch (station.kind) {
         case 'grinder': {
+          // Boutique 3D Coffee Bean Grinder: transparent flared glass hopper packed with roasted beans + grind dial + chrome chute!
           addCabinet(0.95);
-          const base = new THREE.Mesh(
-            this.trackGeom(new THREE.BoxGeometry(0.75, 0.55, 0.65)),
+          grinderBody = new THREE.Group();
+          grinderBody.position.set(0, 1.04, -0.08);
+
+          // Tapered warm espresso-and-cream grinder base
+          const motorBase = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.32, 0.42, 0.62, 14)),
             creamMat,
           );
-          base.position.set(0, 1.32, 0);
-          base.castShadow = true;
-          root.add(base);
+          motorBase.position.y = 0.31;
+          motorBase.castShadow = true;
+          grinderBody.add(motorBase);
 
-          const hopper = new THREE.Mesh(
-            this.trackGeom(new THREE.CylinderGeometry(0.32, 0.18, 0.45, 14)),
-            this.itemMaterials.beans,
+          // Metallic front grind-setting dial
+          const dial = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.11, 0.11, 0.06, 12)),
+            brassMat,
           );
-          hopper.position.set(0, 1.78, 0);
-          hopper.castShadow = true;
-          root.add(hopper);
-          itemAnchor.position.set(0, 1.12, 0.52);
+          dial.rotation.x = Math.PI * 0.5;
+          dial.position.set(0, 0.36, 0.36);
+          grinderBody.add(dial);
+
+          // Tilted chrome dosing chute
+          const chute = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.08, 0.1, 0.34, 10)),
+            chromeMat,
+          );
+          chute.rotation.x = 0.65;
+          chute.position.set(0, 0.34, 0.42);
+          chute.castShadow = true;
+          grinderBody.add(chute);
+
+          // Collar ring beneath glass hopper
+          const collar = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.24, 0.28, 0.12, 14)),
+            darkOakMat,
+          );
+          collar.position.y = 0.66;
+          grinderBody.add(collar);
+
+          // Roasted coffee beans visibly piled inside the clear glass hopper!
+          const beanGeom = ownGeom(new THREE.SphereGeometry(0.095, 8, 8));
+          const beanOffsets: [number, number, number][] = [
+            [0, 0.84, 0],
+            [-0.14, 0.86, 0.08],
+            [0.14, 0.86, 0.08],
+            [-0.1, 0.88, -0.12],
+            [0.11, 0.88, -0.11],
+            [0, 0.96, 0.06],
+            [-0.13, 0.98, -0.02],
+            [0.12, 0.98, -0.03],
+            [0, 1.04, -0.06],
+          ];
+          for (const [bx, by, bz] of beanOffsets) {
+            const bean = new THREE.Mesh(beanGeom, this.itemMaterials.beans);
+            bean.scale.set(1.2, 0.8, 0.9);
+            bean.position.set(bx, by, bz);
+            grinderBody.add(bean);
+          }
+
+          // Transparent flared glass bean hopper
+          const glassHopper = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.42, 0.2, 0.58, 16)),
+            glassMat,
+          );
+          glassHopper.position.y = 0.98;
+          grinderBody.add(glassHopper);
+
+          // Dark oak hopper lid
+          const lid = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.44, 0.44, 0.06, 16)),
+            darkOakMat,
+          );
+          lid.position.y = 1.28;
+          lid.castShadow = true;
+          grinderBody.add(lid);
+
+          root.add(grinderBody);
+          itemAnchor.position.set(0, 1.1, 0.56);
           break;
         }
 
         case 'espresso': {
+          // HERO Merged Italian Espresso & Steam Bar: chrome+terracotta boiler, cup warmer rail, 2 brass pressure gauges, dual portafilters, AND integrated right-side chrome steam wand + milk pitcher!
           addCabinet(0.95);
-          const chassis = new THREE.Mesh(
-            this.trackGeom(new THREE.BoxGeometry(1.75, 0.85, 0.95)),
+
+          // Main Italian espresso machine chassis (left/center)
+          const bodyLeft = -0.35;
+          const boiler = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(2.35, 0.96, 0.92)),
             terracottaMat,
           );
-          chassis.position.set(0, 1.46, -0.08);
-          chassis.castShadow = true;
-          root.add(chassis);
+          boiler.position.set(bodyLeft, 1.5, -0.14);
+          boiler.castShadow = true;
+          boiler.receiveShadow = true;
+          root.add(boiler);
 
-          const tray = new THREE.Mesh(
-            this.trackGeom(new THREE.BoxGeometry(1.5, 0.12, 0.42)),
+          // Brushed chrome upper crown & front bezel
+          const crown = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(2.42, 0.14, 0.98)),
             chromeMat,
           );
-          tray.position.set(0, 1.1, 0.42);
-          root.add(tray);
+          crown.position.set(bodyLeft, 1.98, -0.12);
+          crown.castShadow = true;
+          root.add(crown);
 
-          for (const gx of [-0.42, 0.42]) {
-            const head = new THREE.Mesh(
-              this.trackGeom(new THREE.CylinderGeometry(0.14, 0.14, 0.18, 12)),
-              brassMat,
-            );
-            head.position.set(gx, 1.42, 0.42);
-            root.add(head);
+          // Cup warmer rail + 4 miniature white ceramic mugs stacked on top!
+          const rail = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(2.26, 0.05, 0.05)),
+            brassMat,
+          );
+          rail.position.set(bodyLeft, 2.24, 0.28);
+          root.add(rail);
+          const miniMugGeom = ownGeom(new THREE.CylinderGeometry(0.11, 0.09, 0.17, 10));
+          for (let i = 0; i < 4; i += 1) {
+            const mug = new THREE.Mesh(miniMugGeom, this.itemMaterials.ceramic);
+            mug.position.set(bodyLeft - 0.78 + i * 0.52, 2.13, -0.05);
+            mug.castShadow = true;
+            root.add(mug);
           }
-          itemAnchor.position.set(0, 1.18, 0.44);
-          break;
-        }
 
-        case 'frother': {
-          addCabinet(0.95);
-          const steamer = new THREE.Mesh(
-            this.trackGeom(new THREE.CylinderGeometry(0.28, 0.34, 0.68, 14)),
-            creamMat,
+          // 2 Vintage Brass Pressure Gauges with CanvasTexture dials!
+          const gaugeMat = ownMat(
+            new THREE.MeshStandardMaterial({ map: this.gaugeDialTex, roughness: 0.4 }),
           );
-          steamer.position.set(-0.22, 1.38, -0.06);
-          steamer.castShadow = true;
-          root.add(steamer);
+          const gaugeGeom = ownGeom(new THREE.CylinderGeometry(0.15, 0.15, 0.06, 16));
+          for (const gx of [bodyLeft - 0.52, bodyLeft + 0.52]) {
+            const gauge = new THREE.Mesh(gaugeGeom, [brassMat, gaugeMat, brassMat]);
+            gauge.rotation.x = Math.PI * 0.5;
+            gauge.position.set(gx, 1.78, 0.34);
+            root.add(gauge);
+          }
 
-          const pitcher = new THREE.Mesh(
-            this.trackGeom(new THREE.CylinderGeometry(0.18, 0.22, 0.42, 14)),
+          // Recessed espresso extraction bay + slotted stainless drip tray
+          const dripTray = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(2.25, 0.12, 0.5)),
             chromeMat,
           );
-          pitcher.position.set(0.35, 1.26, 0.12);
+          dripTray.position.set(bodyLeft, 1.09, 0.42);
+          dripTray.receiveShadow = true;
+          root.add(dripTray);
+
+          // Dual chrome groupheads with angled black-handled portafilters!
+          const handleMat = ownMat(
+            new THREE.MeshStandardMaterial({ color: '#2B201A', roughness: 0.5 }),
+          );
+          for (const gx of [bodyLeft - 0.58, bodyLeft + 0.58]) {
+            const groupHead = new THREE.Mesh(
+              ownGeom(new THREE.CylinderGeometry(0.16, 0.15, 0.2, 12)),
+              chromeMat,
+            );
+            groupHead.position.set(gx, 1.5, 0.4);
+            root.add(groupHead);
+
+            const handle = new THREE.Mesh(
+              ownGeom(new THREE.CylinderGeometry(0.045, 0.055, 0.38, 8)),
+              handleMat,
+            );
+            handle.rotation.x = Math.PI * 0.42;
+            handle.position.set(gx, 1.44, 0.62);
+            root.add(handle);
+          }
+
+          // INTEGRATED RIGHT-SIDE CHROME STEAM WAND & STAINLESS MILK PITCHER!
+          const wandPipe = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.032, 0.032, 0.62, 8)),
+            chromeMat,
+          );
+          wandPipe.position.set(1.06, 1.52, 0.16);
+          wandPipe.rotation.z = 0.42;
+          wandPipe.rotation.x = 0.2;
+          root.add(wandPipe);
+
+          // Brass steam valve knob on right side of boiler
+          const steamKnob = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.11, 0.11, 0.1, 10)),
+            brassMat,
+          );
+          steamKnob.rotation.z = Math.PI * 0.5;
+          steamKnob.position.set(0.92, 1.78, 0.14);
+          root.add(steamKnob);
+
+          // Milk pitcher group (wobbles while steaming, shows white foam cap when steamReady!)
+          steamPitcherGroup = new THREE.Group();
+          steamPitcherGroup.position.set(1.26, 1.05, 0.22);
+          const pitcher = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.22, 0.26, 0.44, 14)),
+            chromeMat,
+          );
+          pitcher.position.y = 0.22;
           pitcher.castShadow = true;
-          root.add(pitcher);
-          itemAnchor.position.set(0.35, 1.12, 0.46);
+          steamPitcherGroup.add(pitcher);
+
+          steamFoamCap = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.2, 0.2, 0.06, 14)),
+            this.itemMaterials.foam,
+          );
+          steamFoamCap.position.y = 0.44;
+          steamFoamCap.visible = false;
+          steamPitcherGroup.add(steamFoamCap);
+          root.add(steamPitcherGroup);
+
+          // Separate right-side progress ring for the built-in Steam Wand
+          steamProgressRing = createProgressRingTexture();
+          ownTex(steamProgressRing.texture);
+          const steamSpriteMat = ownMat(
+            new THREE.SpriteMaterial({
+              map: steamProgressRing.texture,
+              transparent: true,
+              depthTest: false,
+            }),
+          );
+          steamProgressSprite = new THREE.Sprite(steamSpriteMat);
+          steamProgressSprite.position.set(1.26, 2.42, 0.32);
+          steamProgressSprite.scale.set(1.05, 1.05, 1);
+          steamProgressSprite.visible = false;
+          root.add(steamProgressSprite);
+
+          itemAnchor.position.set(bodyLeft, 1.18, 0.44);
           break;
         }
 
         case 'dough_bench': {
+          // VISUALLY SPLIT DOUGH BENCH: Left = Croissant Zone (laminated sheet + butter + rolling pin), Right = Sourdough Zone (floured proofing basket + round loaf)!
           addCabinet(0.95, oakMat);
-          const flourPatch = new THREE.Mesh(
-            this.trackGeom(new THREE.CylinderGeometry(0.62, 0.65, 0.03, 16)),
-            this.itemMaterials.flour,
+
+          // Left Zone (Croissant pastry side): butter-yellow rolled pastry sheet + butter block + rolling pin
+          const sheetMat = ownMat(
+            new THREE.MeshStandardMaterial({ color: '#F3DC9E', roughness: 0.78 }),
           );
-          flourPatch.position.set(-0.35, 1.06, 0);
-          root.add(flourPatch);
+          const butterMat = ownMat(
+            new THREE.MeshStandardMaterial({ color: '#F6CC5B', roughness: 0.55 }),
+          );
+          const pastrySheet = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(1.15, 0.03, 0.82)),
+            sheetMat,
+          );
+          pastrySheet.position.set(-0.72, 1.06, 0.02);
+          root.add(pastrySheet);
+
+          const butter = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(0.32, 0.14, 0.24)),
+            butterMat,
+          );
+          butter.position.set(-1.02, 1.14, -0.22);
+          butter.castShadow = true;
+          root.add(butter);
 
           const roller = new THREE.Mesh(
-            this.trackGeom(new THREE.CylinderGeometry(0.09, 0.09, 0.95, 12)),
+            ownGeom(new THREE.CylinderGeometry(0.08, 0.08, 0.78, 12)),
             darkOakMat,
           );
           roller.rotation.z = Math.PI * 0.5;
-          roller.position.set(0.55, 1.12, 0.12);
+          roller.position.set(-0.62, 1.12, 0.22);
           roller.castShadow = true;
           root.add(roller);
-          itemAnchor.position.set(-0.25, 1.12, 0.08);
+
+          const miniCrescent = new THREE.Mesh(
+            ownGeom(new THREE.TorusGeometry(0.15, 0.07, 8, 12, Math.PI * 1.15)),
+            this.itemMaterials.croissant,
+          );
+          miniCrescent.rotation.x = Math.PI * 0.5;
+          miniCrescent.position.set(-0.46, 1.12, -0.14);
+          root.add(miniCrescent);
+
+          // Right Zone (Sourdough bread side): floured surface + round wicker banneton basket + dusted dough ball
+          const flourPatch = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.58, 0.6, 0.025, 16)),
+            this.itemMaterials.flour,
+          );
+          flourPatch.position.set(0.76, 1.055, 0.02);
+          root.add(flourPatch);
+
+          const basket = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.42, 0.34, 0.2, 16)),
+            oakMat,
+          );
+          basket.position.set(0.78, 1.14, -0.06);
+          basket.castShadow = true;
+          root.add(basket);
+
+          const doughBall = new THREE.Mesh(
+            ownGeom(new THREE.SphereGeometry(0.32, 14, 12)),
+            this.itemMaterials.flour,
+          );
+          doughBall.scale.set(1.1, 0.68, 1.0);
+          doughBall.position.set(0.78, 1.24, -0.06);
+          root.add(doughBall);
+
+          itemAnchor.position.set(0, 1.14, 0.14);
+          break;
+        }
+
+        case 'compost': {
+          // Compact warm slatted oak & sage-green lid Compost Bin next to the Wash Sink
+          const bin = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(sw * 0.88, 0.88, sd * 0.84)),
+            darkOakMat,
+          );
+          bin.position.y = 0.44;
+          bin.castShadow = true;
+          bin.receiveShadow = true;
+          root.add(bin);
+
+          const lidMat = ownMat(
+            new THREE.MeshStandardMaterial({ color: '#5E8C7A', roughness: 0.72 }),
+          );
+          const lid = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(sw * 0.96, 0.12, sd * 0.92)),
+            lidMat,
+          );
+          lid.position.y = 0.92;
+          lid.castShadow = true;
+          root.add(lid);
+
+          const handle = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(0.36, 0.07, 0.08)),
+            creamMat,
+          );
+          handle.position.y = 1.01;
+          root.add(handle);
           break;
         }
 
         case 'stone_oven': {
           addCabinet(0.88, darkOakMat);
           const dome = new THREE.Mesh(
-            this.trackGeom(
+            ownGeom(
               new THREE.SphereGeometry(1.05, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.58),
             ),
             terracottaMat,
@@ -1154,8 +1409,8 @@ export class CrumbAndCupRenderer {
           root.add(dome);
 
           const hearth = new THREE.Mesh(
-            this.trackGeom(new THREE.BoxGeometry(0.95, 0.46, 0.25)),
-            this.trackMat(
+            ownGeom(new THREE.BoxGeometry(0.95, 0.46, 0.25)),
+            ownMat(
               new THREE.MeshStandardMaterial({
                 color: '#FF9A3C',
                 emissive: '#FF7B24',
@@ -1168,7 +1423,7 @@ export class CrumbAndCupRenderer {
           root.add(hearth);
 
           const chimney = new THREE.Mesh(
-            this.trackGeom(new THREE.CylinderGeometry(0.16, 0.2, 0.85, 10)),
+            ownGeom(new THREE.CylinderGeometry(0.16, 0.2, 0.85, 10)),
             darkOakMat,
           );
           chimney.position.set(0, 2.02, -0.2);
@@ -1187,8 +1442,8 @@ export class CrumbAndCupRenderer {
         case 'sink': {
           addCabinet(0.92, creamMat);
           const basin = new THREE.Mesh(
-            this.trackGeom(new THREE.BoxGeometry(sw * 0.72, 0.08, sd * 0.62)),
-            this.trackMat(
+            ownGeom(new THREE.BoxGeometry(sw * 0.72, 0.08, sd * 0.62)),
+            ownMat(
               new THREE.MeshStandardMaterial({
                 color: '#88C8D8',
                 roughness: 0.18,
@@ -1200,7 +1455,7 @@ export class CrumbAndCupRenderer {
           root.add(basin);
 
           const faucet = new THREE.Mesh(
-            this.trackGeom(new THREE.CylinderGeometry(0.05, 0.06, 0.42, 10)),
+            ownGeom(new THREE.CylinderGeometry(0.05, 0.06, 0.42, 10)),
             brassMat,
           );
           faucet.position.set(0, 1.18, -0.45);
@@ -1228,14 +1483,14 @@ export class CrumbAndCupRenderer {
 
           // Transparent glass cube (top & sides crystal clear!)
           const hood = new THREE.Mesh(
-            this.trackGeom(new THREE.BoxGeometry(hw, hh, hd)),
+            ownGeom(new THREE.BoxGeometry(hw, hh, hd)),
             glassMat,
           );
           hood.position.set(0, 1.0 + hh * 0.5, 0);
           root.add(hood);
 
           // Delicate thin wooden corner posts & slender perimeter rails framing the clear glass top
-          const cornerGeom = this.trackGeom(new THREE.BoxGeometry(0.06, hh, 0.06));
+          const cornerGeom = ownGeom(new THREE.BoxGeometry(0.06, hh, 0.06));
           for (const cx of [-hw * 0.5, hw * 0.5]) {
             for (const cz of [-hd * 0.5, hd * 0.5]) {
               const strut = new THREE.Mesh(cornerGeom, darkOakMat);
@@ -1243,13 +1498,13 @@ export class CrumbAndCupRenderer {
               root.add(strut);
             }
           }
-          const longRailGeom = this.trackGeom(new THREE.BoxGeometry(hw + 0.06, 0.055, 0.055));
+          const longRailGeom = ownGeom(new THREE.BoxGeometry(hw + 0.06, 0.055, 0.055));
           for (const cz of [-hd * 0.5, hd * 0.5]) {
             const rail = new THREE.Mesh(longRailGeom, darkOakMat);
             rail.position.set(0, 1.0 + hh, cz);
             root.add(rail);
           }
-          const sideRailGeom = this.trackGeom(new THREE.BoxGeometry(0.055, 0.055, hd));
+          const sideRailGeom = ownGeom(new THREE.BoxGeometry(0.055, 0.055, hd));
           for (const cx of [-hw * 0.5, hw * 0.5]) {
             const rail = new THREE.Mesh(sideRailGeom, darkOakMat);
             rail.position.set(cx, 1.0 + hh, 0);
@@ -1261,7 +1516,7 @@ export class CrumbAndCupRenderer {
         }
 
         case 'open_sign': {
-          const legGeom = this.trackGeom(new THREE.BoxGeometry(0.1, 1.25, 0.1));
+          const legGeom = ownGeom(new THREE.BoxGeometry(0.1, 1.25, 0.1));
           for (const lx of [-0.52, 0.52]) {
             const leg = new THREE.Mesh(legGeom, darkOakMat);
             leg.position.set(lx, 0.62, 0);
@@ -1269,14 +1524,14 @@ export class CrumbAndCupRenderer {
             root.add(leg);
           }
 
-          signBoardMat = this.trackMat(
+          signBoardMat = ownMat(
             new THREE.MeshStandardMaterial({
               map: station.isActive ? this.openSignTexOpen : this.openSignTexClosed,
               roughness: 0.72,
             }),
           );
           const board = new THREE.Mesh(
-            this.trackGeom(new THREE.BoxGeometry(1.16, 0.88, 0.14)),
+            ownGeom(new THREE.BoxGeometry(1.16, 0.88, 0.14)),
             [darkOakMat, darkOakMat, darkOakMat, darkOakMat, signBoardMat, signBoardMat],
           );
           board.position.set(0, 0.78, 0);
@@ -1351,7 +1606,7 @@ export class CrumbAndCupRenderer {
 
         case 'planter': {
           const box = new THREE.Mesh(
-            this.trackGeom(new THREE.BoxGeometry(sw * 0.94, 0.7, sd * 0.86)),
+            ownGeom(new THREE.BoxGeometry(sw * 0.94, 0.7, sd * 0.86)),
             terracottaMat,
           );
           box.position.y = 0.35;
@@ -1360,8 +1615,8 @@ export class CrumbAndCupRenderer {
           root.add(box);
 
           const soil = new THREE.Mesh(
-            this.trackGeom(new THREE.BoxGeometry(sw * 0.82, 0.1, sd * 0.72)),
-            this.trackMat(new THREE.MeshStandardMaterial({ color: '#5A3E2D', roughness: 0.95 })),
+            ownGeom(new THREE.BoxGeometry(sw * 0.82, 0.1, sd * 0.72)),
+            ownMat(new THREE.MeshStandardMaterial({ color: '#5A3E2D', roughness: 0.95 })),
           );
           soil.position.y = 0.68;
           root.add(soil);
@@ -1372,7 +1627,7 @@ export class CrumbAndCupRenderer {
             [0.72, 0.05, 0.44],
           ]) {
             const bush = new THREE.Mesh(
-              this.trackGeom(new THREE.IcosahedronGeometry(r, 2)),
+              ownGeom(new THREE.IcosahedronGeometry(r, 2)),
               foliageMat,
             );
             bush.position.set(fx, 0.96, fz);
@@ -1387,7 +1642,7 @@ export class CrumbAndCupRenderer {
             [1.35, 0.25],
           ]) {
             const miniPot = new THREE.Mesh(
-              this.trackGeom(new THREE.CylinderGeometry(0.28, 0.22, 0.42, 12)),
+              ownGeom(new THREE.CylinderGeometry(0.28, 0.22, 0.42, 12)),
               terracottaMat,
             );
             miniPot.position.set(bx, 0.21, bz);
@@ -1395,7 +1650,7 @@ export class CrumbAndCupRenderer {
             extraBotanicalGroup.add(miniPot);
 
             const miniBush = new THREE.Mesh(
-              this.trackGeom(new THREE.IcosahedronGeometry(0.36, 1)),
+              ownGeom(new THREE.IcosahedronGeometry(0.36, 1)),
               foliageMat,
             );
             miniBush.position.set(bx, 0.62, bz);
@@ -1416,8 +1671,8 @@ export class CrumbAndCupRenderer {
           for (let i = 0; i < flowerCoords.length; i += 1) {
             const [fx, fy, fz] = flowerCoords[i];
             const blossom = new THREE.Mesh(
-              this.trackGeom(new THREE.SphereGeometry(0.14, 10, 10)),
-              this.trackMat(
+              ownGeom(new THREE.SphereGeometry(0.14, 10, 10)),
+              ownMat(
                 new THREE.MeshStandardMaterial({
                   color: flowerColors[i % flowerColors.length],
                   roughness: 0.6,
@@ -1435,7 +1690,7 @@ export class CrumbAndCupRenderer {
         case 'dog_bowl': {
           // Clear, adorable ceramic Dog Water Bowl on a cozy wooden/stone mat with sparkling light-blue water!
           const matPad = new THREE.Mesh(
-            this.trackGeom(new THREE.CylinderGeometry(0.76, 0.8, 0.05, 20)),
+            ownGeom(new THREE.CylinderGeometry(0.76, 0.8, 0.05, 20)),
             creamMat,
           );
           matPad.position.y = 0.025;
@@ -1444,8 +1699,8 @@ export class CrumbAndCupRenderer {
 
           // Glazed light-teal/ceramic outer rim so it never looks like a plain brown disc
           const bowlOuter = new THREE.Mesh(
-            this.trackGeom(new THREE.CylinderGeometry(0.56, 0.64, 0.3, 20)),
-            this.trackMat(
+            ownGeom(new THREE.CylinderGeometry(0.56, 0.64, 0.3, 20)),
+            ownMat(
               new THREE.MeshStandardMaterial({ color: '#5D9DB0', roughness: 0.35 }),
             ),
           );
@@ -1456,7 +1711,7 @@ export class CrumbAndCupRenderer {
 
           // Cream inner ceramic basin
           const basin = new THREE.Mesh(
-            this.trackGeom(new THREE.CylinderGeometry(0.47, 0.44, 0.08, 20)),
+            ownGeom(new THREE.CylinderGeometry(0.47, 0.44, 0.08, 20)),
             creamMat,
           );
           basin.position.y = 0.3;
@@ -1464,7 +1719,7 @@ export class CrumbAndCupRenderer {
 
           // Cute little cream bone accent on the front of the bowl
           const boneBar = new THREE.Mesh(
-            this.trackGeom(new THREE.BoxGeometry(0.28, 0.07, 0.06)),
+            ownGeom(new THREE.BoxGeometry(0.28, 0.07, 0.06)),
             creamMat,
           );
           boneBar.position.set(0, 0.17, 0.6);
@@ -1472,8 +1727,8 @@ export class CrumbAndCupRenderer {
 
           // Bright light-blue water surface (always hints water at low level, rises & sparkles brightly when filled!)
           waterDisc = new THREE.Mesh(
-            this.trackGeom(new THREE.CylinderGeometry(0.45, 0.45, 0.07, 20)),
-            this.trackMat(
+            ownGeom(new THREE.CylinderGeometry(0.45, 0.45, 0.07, 20)),
+            ownMat(
               new THREE.MeshStandardMaterial({
                 color: '#7DD4EC',
                 emissive: '#3C8DA8',
@@ -1487,8 +1742,8 @@ export class CrumbAndCupRenderer {
           root.add(waterDisc);
 
           waterRipple = new THREE.Mesh(
-            this.trackGeom(new THREE.RingGeometry(0.14, 0.22, 16)),
-            this.trackMat(
+            ownGeom(new THREE.RingGeometry(0.14, 0.22, 16)),
+            ownMat(
               new THREE.MeshBasicMaterial({
                 color: '#E8FAFF',
                 transparent: true,
@@ -1505,7 +1760,7 @@ export class CrumbAndCupRenderer {
           // Cozy Pup Cushion & Treat Jar unlocked by `deluxe_dog_station` upgrade!
           dogStationGroup = new THREE.Group();
           const cushion = new THREE.Mesh(
-            this.trackGeom(new THREE.CylinderGeometry(0.65, 0.68, 0.16, 18)),
+            ownGeom(new THREE.CylinderGeometry(0.65, 0.68, 0.16, 18)),
             terracottaMat,
           );
           cushion.position.set(1.15, 0.09, -0.1);
@@ -1514,7 +1769,7 @@ export class CrumbAndCupRenderer {
           dogStationGroup.add(cushion);
 
           const treatJar = new THREE.Mesh(
-            this.trackGeom(new THREE.CylinderGeometry(0.2, 0.2, 0.42, 12)),
+            ownGeom(new THREE.CylinderGeometry(0.2, 0.2, 0.42, 12)),
             creamMat,
           );
           treatJar.position.set(-0.92, 0.21, -0.18);
@@ -1573,6 +1828,11 @@ export class CrumbAndCupRenderer {
         highlightMat,
         progressSprite,
         progressRing,
+        steamProgressSprite,
+        steamProgressRing,
+        grinderBody,
+        steamPitcherGroup,
+        steamFoamCap,
         currentItemKey: null,
         currentDisplaySnapshot: [],
         baseY,
@@ -1814,6 +2074,30 @@ export class CrumbAndCupRenderer {
     this.worldPosOut.x = this.rayHit.x / WORLD_SCALE + WORLD_WIDTH * 0.5;
     this.worldPosOut.y = this.rayHit.z / WORLD_SCALE + WORLD_HEIGHT * 0.5;
     return this.worldPosOut;
+  }
+
+  /** Projects a 2D yard world coordinate + height (meters) to viewport CSS pixels (zero allocations, zero DOM reads) */
+  projectToScreen(worldX: number, worldY: number, heightMeters = 2.6): Vec2 {
+    this.projectVec.set(toX(worldX), heightMeters, toZ(worldY));
+    this.projectVec.project(this.camera);
+    this.projectScreenOut.x = (this.projectVec.x * 0.5 + 0.5) * this.viewWidth;
+    this.projectScreenOut.y = (-this.projectVec.y * 0.5 + 0.5) * this.viewHeight;
+    return this.projectScreenOut;
+  }
+
+  private getComboBubbleTexture(
+    first: MenuItemKind,
+    second: MenuItemKind,
+    firstDone: boolean,
+    secondDone: boolean,
+  ): THREE.CanvasTexture {
+    const key = `${first}:${second}:${firstDone ? 1 : 0}:${secondDone ? 1 : 0}`;
+    let tex = this.comboBubbleCache.get(key);
+    if (!tex) {
+      tex = this.trackTex(createComboBubbleTexture(first, second, firstDone, secondDone));
+      this.comboBubbleCache.set(key, tex);
+    }
+    return tex;
   }
 
   private buildPlayers(players: readonly [PlayerState, PlayerState]): void {
@@ -2420,6 +2704,8 @@ export class CrumbAndCupRenderer {
 
   resize(width: number, height: number): void {
     if (width <= 0 || height <= 0) return;
+    this.viewWidth = width;
+    this.viewHeight = height;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
@@ -2498,6 +2784,27 @@ export class CrumbAndCupRenderer {
           const ringColor = station.isWashing ? '#67AFC2' : '#D97B59';
           rig.progressRing.draw(station.progress, ringColor);
         }
+      }
+
+      if (rig.grinderBody) {
+        const grinding = station.processDuration > 0 && station.progress < 1;
+        rig.grinderBody.rotation.z = grinding ? Math.sin(t * 42) * 0.045 : 0;
+      }
+
+      if (rig.steamProgressSprite && rig.steamProgressRing) {
+        const steaming = station.steamDuration > 0 && station.steamProgress < 1;
+        rig.steamProgressSprite.visible = steaming;
+        if (steaming) {
+          rig.steamProgressRing.draw(station.steamProgress, '#5E8C7A');
+        }
+      }
+
+      if (rig.steamPitcherGroup) {
+        const steaming = station.steamDuration > 0 && station.steamProgress < 1;
+        rig.steamPitcherGroup.rotation.z = steaming ? Math.sin(t * 28) * 0.06 : 0;
+      }
+      if (rig.steamFoamCap) {
+        rig.steamFoamCap.visible = station.steamReady;
       }
 
       if (rig.flowersGroup) {
@@ -2582,19 +2889,45 @@ export class CrumbAndCupRenderer {
 
       if (customer.phase === 'waiting_at_counter') {
         rig.bubbleSprite.visible = true;
-        rig.bubbleSprite.position.y = 2.4 + Math.sin(t * 3 + customer.id) * 0.08;
-        if (rig.currentBubbleKey !== customer.order) {
-          rig.bubbleMat.map = this.orderBubbleTextures[customer.order];
-          rig.bubbleMat.needsUpdate = true;
-          rig.currentBubbleKey = customer.order;
+        rig.bubbleSprite.position.y = 2.42 + Math.sin(t * 3 + customer.id) * 0.08;
+        if (customer.order2) {
+          const comboKey = `combo:${customer.order}:${customer.order2}:${customer.orderDone ? 1 : 0}:${customer.order2Done ? 1 : 0}`;
+          rig.bubbleSprite.scale.set(2.15, 1.45, 1);
+          if (rig.currentBubbleKey !== comboKey) {
+            rig.bubbleMat.map = this.getComboBubbleTexture(
+              customer.order,
+              customer.order2,
+              customer.orderDone,
+              customer.order2Done,
+            );
+            rig.bubbleMat.needsUpdate = true;
+            rig.currentBubbleKey = comboKey;
+          }
+        } else {
+          rig.bubbleSprite.scale.set(1.65, 1.45, 1);
+          if (rig.currentBubbleKey !== customer.order) {
+            rig.bubbleMat.map = this.orderBubbleTextures[customer.order];
+            rig.bubbleMat.needsUpdate = true;
+            rig.currentBubbleKey = customer.order;
+          }
         }
       } else if (customer.phase === 'enjoying') {
         rig.bubbleSprite.visible = true;
+        rig.bubbleSprite.scale.set(1.5, 1.32, 1);
         rig.bubbleSprite.position.y = 2.25 + Math.sin(t * 2.5 + customer.id) * 0.06;
         if (rig.currentBubbleKey !== 'happy') {
           rig.bubbleMat.map = this.orderBubbleTextures.happy;
           rig.bubbleMat.needsUpdate = true;
           rig.currentBubbleKey = 'happy';
+        }
+      } else if (customer.phase === 'leaving' && customer.politeDeparted) {
+        rig.bubbleSprite.visible = true;
+        rig.bubbleSprite.scale.set(1.65, 1.45, 1);
+        rig.bubbleSprite.position.y = 2.32;
+        if (rig.currentBubbleKey !== 'polite_bye') {
+          rig.bubbleMat.map = this.politeByeTex;
+          rig.bubbleMat.needsUpdate = true;
+          rig.currentBubbleKey = 'polite_bye';
         }
       } else {
         rig.bubbleSprite.visible = false;

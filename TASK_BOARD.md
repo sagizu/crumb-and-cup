@@ -73,3 +73,19 @@
 | S4-4 | `audio-juice-designer` | Add end-of-day celebration chime, purchase sound, and furniture placement thump/sparkles | Cozy polish complete | DONE |
 | S4-5 | `code-reviewer` | Final architecture, 60 FPS, disposal, and persistence safety review | Clean review sign-off | DONE |
 | S4-6 | `qa-engineer` | Full regression test (day cycle → summary → buy upgrade → move table → reload persistence), browser verification & CI green | All tests & CI green | DONE |
+
+---
+
+## Sprint 5 — Overcooked Clarity × Leafy Corner Cozy Overhaul (Milestone 5)
+**Goal:** Elevate Crumb & Cup from working MVP to unmistakable, joyful 2-player playability: Hero merged **Espresso & Steam Bar**, unmistakable 3D station silhouettes, explicit **3-key controls + 3D-projected player-aware Action Prompts**, zero-guesswork Croissant vs. Sourdough control, polite counter departure (~75s, zero stress), Compost Bin, Smart Display Pickup, **Daily Cozy Special + Crumb & Cup Pairing Combos**, distinct station SFX + time-of-day ambient soundscape, Vite vendor chunking, and our new blind **`playtester`** agent gate.
+
+| ID | Agent | Task | Definition of Done | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| S5-1 | `project-manager` | Add `.agents/agents/playtester.md`, update `AGENTS.md`, `spec.md`, and `TASK_BOARD.md` with the Overcooked × Leafy Corner vision & Sprint 5 assignments | 8th agent active and docs aligned | DONE |
+| S5-2 | `game-designer` | Merge `frother` into `espresso`, add `compost` bin, define `politeLeaveSec: 75`, Daily Special (`+3` coins), and 2-player Pairing Combos (`+5` coins, `+2` hearts) in `config.ts` & `types.ts` | Clear zero-stress rules & constants exported | DONE |
+| S5-3 | `game-developer` | Implement 3-action `input.ts` (`E/Q/F`, `Enter/// .`, Gamepad `A/X/Y` + active device tracking), merged Espresso & Steam Bar, explicit Dough Bench (`Q` Croissants / `F` Sourdough), Smart Display Pickup, Compost Bin, polite counter departure, Pairing Combos, and pure `getPlayerPrompt()` + `drainPendingSounds()` in `engine.ts` | Pure `engine.ts` + Vitest tests cover every new mechanic | DONE |
+| S5-4 | `audio-juice-designer` | Upgrade `audio.ts` with `masterGain`, unmistakable station signatures (grinder burr, espresso pump+drip, rising milk steam hiss, dough pat, combo chime, polite goodbye, snap tick), and mute-aware time-of-day ambient bed (morning birdsong, breeze, twilight shimmer) | Distinct, cozy zero-autoplay-warning soundscape | DONE |
+| S5-5 | `ui-ux-artist` | Rebuild unmistakable 3D station silhouettes (transparent glass bean hopper grinder, hero Italian Espresso & Steam Bar with pressure gauges & steam wand, split Croissant/Sourdough Dough Bench, Compost Bin), Combo & Polite Goodbye bubbles, `projectToScreen()` helper, floating P1/P2/Gamepad **Contextual Action Prompt cards**, and Daily Special HUD pill | Every station & key action is immediately obvious at first glance | DONE |
+| S5-6 | `code-reviewer` | Add Vite vendor `manualChunks` (`three`, `react`), extract `src/ui/StationPrompts.tsx`, and audit 60 FPS, disposal, and pure engine boundaries | Zero >500KB chunk warnings; clean `PASS` sign-off | DONE |
+| S5-7 | `playtester` | Blind live browser playtest (no reading `engine.ts`): verify station silhouettes, P1/P2 floating prompts, deterministic Croissant/Sourdough & Latte crafting, real customer serving, and file Friction & Fun Report | Zero P0/P1 usability or soft-lock blockers | DONE |
+| S5-8 | `qa-engineer` | Run `typecheck`, `test`, `build`, convert any playtester notes into regression tests, verify live screenshots, push and confirm CI green | All tests, screenshots, and GitHub Actions CI green | DONE |

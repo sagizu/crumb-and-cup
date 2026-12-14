@@ -393,6 +393,233 @@ export function createOrderBubbleTexture(
   return finalizeTexture(canvas, 1, 1);
 }
 
+export function createGaugeDialTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(128, 128);
+  ctx.fillStyle = '#FFFBF2';
+  ctx.beginPath();
+  ctx.arc(64, 64, 58, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = '#B88940';
+  ctx.lineWidth = 8;
+  ctx.stroke();
+
+  // Pressure dial tick marks
+  ctx.strokeStyle = '#3B2A22';
+  ctx.lineWidth = 4;
+  for (let i = 0; i <= 8; i += 1) {
+    const a = Math.PI * 0.75 + (i / 8) * Math.PI * 1.5;
+    ctx.beginPath();
+    ctx.moveTo(64 + Math.cos(a) * 38, 64 + Math.sin(a) * 38);
+    ctx.lineTo(64 + Math.cos(a) * 48, 64 + Math.sin(a) * 48);
+    ctx.stroke();
+  }
+
+  // Warm terracotta bar-pressure arc & needle
+  ctx.strokeStyle = '#D97B59';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.arc(64, 64, 32, -Math.PI * 0.15, Math.PI * 0.25);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#3B2A22';
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(64, 64);
+  ctx.lineTo(88, 42);
+  ctx.stroke();
+
+  ctx.fillStyle = '#D97B59';
+  ctx.beginPath();
+  ctx.arc(64, 64, 7, 0, Math.PI * 2);
+  ctx.fill();
+
+  return finalizeTexture(canvas, 1, 1);
+}
+
+function drawMiniOrderIcon(
+  ctx: CanvasRenderingContext2D,
+  kind: MenuItemKind,
+  cx: number,
+  cy: number,
+): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(0.76, 0.76);
+  switch (kind) {
+    case 'espresso_cup': {
+      ctx.fillStyle = '#EFE3D1';
+      ctx.strokeStyle = '#3B2A22';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.ellipse(0, 24, 40, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.roundRect(-26, -12, 52, 36, [8, 8, 20, 20]);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#4B2B1A';
+      ctx.beginPath();
+      ctx.ellipse(0, -10, 22, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'latte_cup': {
+      ctx.fillStyle = '#F6E5D4';
+      ctx.strokeStyle = '#3B2A22';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.ellipse(0, 24, 42, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FAF3E8';
+      ctx.beginPath();
+      ctx.roundRect(-28, -16, 56, 40, [10, 10, 22, 22]);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#C79263';
+      ctx.beginPath();
+      ctx.ellipse(0, -13, 24, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'croissant': {
+      ctx.fillStyle = '#E5A352';
+      ctx.strokeStyle = '#3B2A22';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 44, 23, -0.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-16, -18);
+      ctx.lineTo(-10, 20);
+      ctx.moveTo(14, -18);
+      ctx.lineTo(9, 20);
+      ctx.stroke();
+      break;
+    }
+    case 'sourdough_loaf': {
+      ctx.fillStyle = '#C9874D';
+      ctx.strokeStyle = '#3B2A22';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 44, 29, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#FAF3E8';
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-14, -8);
+      ctx.lineTo(-3, 12);
+      ctx.moveTo(6, -8);
+      ctx.lineTo(17, 12);
+      ctx.stroke();
+      break;
+    }
+  }
+  ctx.restore();
+}
+
+function drawCheckBadge(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
+  ctx.save();
+  ctx.fillStyle = '#4A8B64';
+  ctx.strokeStyle = '#FFFBF2';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 20, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = '#FFFBF2';
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(cx - 8, cy + 1);
+  ctx.lineTo(cx - 2, cy + 8);
+  ctx.lineTo(cx + 9, cy - 7);
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function createComboBubbleTexture(
+  first: MenuItemKind,
+  second: MenuItemKind,
+  firstDone: boolean,
+  secondDone: boolean,
+): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(340, 224);
+  ctx.clearRect(0, 0, 340, 224);
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(59, 42, 34, 0.16)';
+  drawRoundedBubble(ctx, 18, 20, 304, 168, 38);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.fillStyle = '#FFFBF2';
+  ctx.strokeStyle = '#D97B59';
+  ctx.lineWidth = 7;
+  drawRoundedBubble(ctx, 18, 12, 304, 168, 38);
+  ctx.fill();
+  ctx.stroke();
+
+  // Combo banner pill at top
+  ctx.fillStyle = '#D97B59';
+  ctx.beginPath();
+  ctx.roundRect(102, 22, 136, 28, 14);
+  ctx.fill();
+  ctx.fillStyle = '#FFFBF2';
+  ctx.font = '700 17px Nunito, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('★ COMBO +5', 170, 42);
+
+  // Left & Right icons
+  ctx.save();
+  if (firstDone) ctx.globalAlpha = 0.45;
+  drawMiniOrderIcon(ctx, first, 102, 106);
+  ctx.restore();
+  if (firstDone) drawCheckBadge(ctx, 128, 84);
+
+  ctx.fillStyle = '#C99A6B';
+  ctx.font = '700 32px Nunito, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('+', 170, 114);
+
+  ctx.save();
+  if (secondDone) ctx.globalAlpha = 0.45;
+  drawMiniOrderIcon(ctx, second, 238, 106);
+  ctx.restore();
+  if (secondDone) drawCheckBadge(ctx, 264, 84);
+
+  return finalizeTexture(canvas, 1, 1);
+}
+
+export function createPoliteByeBubbleTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(256, 224);
+  ctx.clearRect(0, 0, 256, 224);
+
+  ctx.fillStyle = '#FFFBF2';
+  ctx.strokeStyle = '#7C9A6E';
+  ctx.lineWidth = 7;
+  drawRoundedBubble(ctx, 22, 12, 212, 168, 38);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#3B2A22';
+  ctx.font = '700 44px Nunito, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('👋', 128, 86);
+  ctx.font = '700 24px Nunito, sans-serif';
+  ctx.fillText('Next time!', 128, 140);
+
+  return finalizeTexture(canvas, 1, 1);
+}
+
 export interface ProgressRingTexture {
   texture: THREE.CanvasTexture;
   draw: (progress: number, color?: string) => void;

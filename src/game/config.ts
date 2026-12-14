@@ -44,14 +44,14 @@ export const SMART_SNAP_LOOKAHEAD = 26;
 export const DOG_PET_RANGE = 68;
 
 /**
- * Sprint 2 & 3 Cozy Recipe Timings & Economy (SPEC.md Sections 2, 3 & 4)
- * - Zero Stress: Customers NEVER have rage meters or walk out angry.
- * - No Burned Pastries: Pastries keep "fresh from the oven" warmth for 45s, then gently cool.
+ * Cozy Recipe Timings & Economy (Overcooked clarity × Leafy Corner warmth):
+ * - Zero Stress: No rage meters, no penalties, no burnt trash.
+ * - Polite Departure: After 75s waiting unserved, guests smile politely & free the counter slot.
  */
 export const PROCESS_TIMES = {
   grindBeans: 1.5,
   brewEspresso: 3.0,
-  frothMilk: 3.0,
+  steamMilk: 2.5,
   shapeCroissantTray: 2.0,
   kneadSourdough: 2.2,
   bakeCroissants: 10.0,
@@ -70,22 +70,32 @@ export const MENU_PRICES: Record<MenuItemKind, number> = {
   sourdough_loaf: 24,
 };
 
+const DAILY_SPECIAL_ROTATION: readonly MenuItemKind[] = [
+  'croissant',
+  'latte_cup',
+  'sourdough_loaf',
+  'espresso_cup',
+];
+
+export function getDailySpecialForDay(dayNumber: number): MenuItemKind {
+  const idx = Math.max(0, dayNumber - 1) % DAILY_SPECIAL_ROTATION.length;
+  return DAILY_SPECIAL_ROTATION[idx];
+}
+
 export const COZY_BONUSES = {
-  /** Served within this window earns swift service tip + 1 Cozy Heart (slower service still earns full base price!) */
+  /** Served within this window earns swift service tip + 1 Cozy Heart */
   swiftServiceWindowSec: 35,
   swiftTipCoins: 3,
   warmPastryTipCoins: 4,
+  dailySpecialCoins: 3,
+  comboTipCoins: 5,
+  comboBonusHearts: 2,
+  /** Generous relaxed patience window before a guest politely waves goodbye (zero anger/penalty!) */
+  politeLeaveSec: 75,
   /** Customer enjoy time at a picnic table before leaving happily */
   tableEnjoyDurationSec: 7.5,
 } as const;
 
-/**
- * 4 Time-of-Day Customer Waves (SPEC.md §2):
- * - 07:00–11:00 Morning: joggers, dog owners, espresso, latte, warm croissants
- * - 11:00–15:00 Midday: relaxed pace, freelancers, sourdough loaves to take home
- * - 15:00–17:30 Afternoon: couples & families, lattes & sweet croissants
- * - 17:30–19:00 Sunset: community evening glow under string lights
- */
 export interface DayWaveConfig {
   period: DayPeriod;
   label: string;
@@ -138,7 +148,10 @@ export function getDayPeriod(dayTimeMinutes: number): DayPeriod {
 }
 
 export function formatClockTime(dayTimeMinutes: number): string {
-  const clamped = Math.max(DAY_START_MINUTES, Math.min(DAY_END_MINUTES, Math.floor(dayTimeMinutes)));
+  const clamped = Math.max(
+    DAY_START_MINUTES,
+    Math.min(DAY_END_MINUTES, Math.floor(dayTimeMinutes)),
+  );
   const hours = Math.floor(clamped / 60);
   const mins = clamped % 60;
   return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
@@ -153,7 +166,7 @@ export const COUNTER_QUEUE_SLOTS: readonly Vec2[] = [
 
 export const CUSTOMER_PACING = {
   firstSpawnDelaySec: 2.0,
-  maxActiveCustomers: 5, // up to 3 queued at counter + seated guests at picnic tables
+  maxActiveCustomers: 5,
   walkSpeed: 118,
   dogSpeed: 148,
   spawnX: WORLD_WIDTH * 0.5,
@@ -225,12 +238,10 @@ export const CART_BOUNDS = {
 } as const;
 
 /**
- * Unified Central Coffee Cart & Bakery Layout (SPEC.md Section 3):
- * - Single roomy caravan/cart centered in the north yard with open side entries & 100px central aisle:
- *   - Back-Left (Coffee): Bean Grinder, Espresso Machine, Milk Frother
- *   - Back-Right (Bakery & Wash): Dough Bench, Stone Pastry Oven, Wash Sink
- *   - Front Window (Yard-facing): Serving Counter (left) & Glass Pastry Display (right)
- * - Sunny Yard: Open/Closed A-Frame Sign, Herb & Flower Pots, 3 Picnic Tables, Dog Water Bowl
+ * Unified Central Coffee Cart & Bakery Layout (Sprint 5 Merged Espresso & Steam Bar!):
+ * - Back-Left (Coffee): Bean Grinder + Hero Merged Espresso & Steam Bar
+ * - Back-Right (Bakery & Cleanup): Split Dough Bench, Stone Oven, Wash Sink, Compost Bin
+ * - Front Window: Serving Counter (left) & Clear Glass Pastry Display (right)
  */
 export const INITIAL_STATIONS: readonly StationBlueprint[] = [
   // Unified Cart — Back-Left: Coffee Bar
@@ -238,41 +249,31 @@ export const INITIAL_STATIONS: readonly StationBlueprint[] = [
     id: 'grinder',
     kind: 'grinder',
     label: 'Bean Grinder',
-    x: 318,
+    x: 314,
     y: 136,
-    w: 94,
+    w: 96,
     h: 66,
     solid: true,
   },
   {
     id: 'espresso',
     kind: 'espresso',
-    label: 'Espresso Machine',
-    x: 420,
-    y: 136,
-    w: 112,
-    h: 66,
-    solid: true,
-  },
-  {
-    id: 'frother',
-    kind: 'frother',
-    label: 'Milk Frother',
-    x: 540,
-    y: 136,
-    w: 92,
-    h: 66,
+    label: 'Espresso & Steam Bar',
+    x: 422,
+    y: 132,
+    w: 164,
+    h: 70,
     solid: true,
   },
 
-  // Unified Cart — Back-Right: Bakery & Sink
+  // Unified Cart — Back-Right: Bakery, Sink & Compost
   {
     id: 'dough_bench',
     kind: 'dough_bench',
     label: 'Dough Bench',
-    x: 650,
+    x: 600,
     y: 136,
-    w: 112,
+    w: 126,
     h: 66,
     solid: true,
   },
@@ -280,9 +281,9 @@ export const INITIAL_STATIONS: readonly StationBlueprint[] = [
     id: 'stone_oven',
     kind: 'stone_oven',
     label: 'Stone Oven',
-    x: 770,
+    x: 738,
     y: 130,
-    w: 108,
+    w: 106,
     h: 74,
     solid: true,
     defaultActive: true,
@@ -291,10 +292,20 @@ export const INITIAL_STATIONS: readonly StationBlueprint[] = [
     id: 'sink',
     kind: 'sink',
     label: 'Wash Sink',
-    x: 886,
+    x: 856,
     y: 138,
-    w: 84,
+    w: 64,
     h: 62,
+    solid: true,
+  },
+  {
+    id: 'compost',
+    kind: 'compost',
+    label: 'Compost Bin',
+    x: 928,
+    y: 142,
+    w: 46,
+    h: 56,
     solid: true,
   },
 
@@ -376,7 +387,7 @@ export const INITIAL_STATIONS: readonly StationBlueprint[] = [
     solid: true,
   },
 
-  // Dog Water Bowl on the lawn (starts with welcoming fresh water; refillable anytime)
+  // Dog Water Bowl on the lawn
   {
     id: 'dog_bowl',
     kind: 'dog_bowl',
@@ -394,7 +405,7 @@ export const ITEM_LABELS: Record<ItemKind, string> = {
   ground_coffee: 'Ground Coffee',
   steamed_milk: 'Steamed Milk',
   croissant_tray_raw: 'Croissant Tray (Raw)',
-  croissant_tray_baked: 'Warm Croissant Tray (×4)',
+  croissant_tray_baked: 'Warm Croissant Tray',
   sourdough_dough: 'Sourdough Dough',
   espresso_cup: 'Espresso',
   latte_cup: 'Latte',

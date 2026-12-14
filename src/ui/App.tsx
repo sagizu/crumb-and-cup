@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { CozyAudio } from '../game/audio';
 import {
+  COZY_BONUSES,
   DAY_DURATION_LABELS,
   DAY_DURATION_OPTIONS,
   DAY_WAVES,
+  ITEM_LABELS,
   MENU_PRICES,
-  MOVABLE_STATION_KINDS,
   UPGRADE_CATALOG,
   YARD_PROP_CATALOG,
   formatClockTime,
@@ -15,7 +16,10 @@ import {
   buyUpgrade,
   buyYardProp,
   createInitialState,
+  drainPendingSounds,
   endDayNow,
+  findDecorTargetAt,
+  getPlayerPrompt,
   moveYardItem,
   selectDecorItem,
   setDayDuration,
@@ -30,13 +34,16 @@ import { clearSavedGame, loadSavedGame, persistSavedGame } from '../game/save';
 import type {
   DayDurationSeconds,
   GameState,
+  MenuItemKind,
   UpgradeId,
   YardPropKind,
 } from '../game/types';
+import { StationPrompts, type ProjectedPrompt } from './StationPrompts';
 import './App.css';
 
 interface HudSnapshot {
   dayNumber: number;
+  dailySpecial: MenuItemKind;
   clockText: string;
   periodLabel: string;
   garlandsOn: boolean;
@@ -82,31 +89,6 @@ function readUrlParams(): {
   }
 }
 
-function findDecorTargetAt(state: GameState, wx: number, wy: number): string | null {
-  for (const prop of state.yardProps) {
-    if (
-      wx >= prop.x - 16 &&
-      wx <= prop.x + prop.w + 16 &&
-      wy >= prop.y - 16 &&
-      wy <= prop.y + prop.h + 16
-    ) {
-      return prop.id;
-    }
-  }
-  for (const station of state.stations) {
-    if (!MOVABLE_STATION_KINDS.has(station.kind)) continue;
-    if (
-      wx >= station.x - 16 &&
-      wx <= station.x + station.w + 16 &&
-      wy >= station.y - 16 &&
-      wy <= station.y + station.h + 16
-    ) {
-      return station.id;
-    }
-  }
-  return null;
-}
-
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<CrumbAndCupRenderer | null>(null);
@@ -136,6 +118,7 @@ export function App() {
   const [modal, setModal] = useState<ActiveModal>('none');
   const [endDayTab, setEndDayTab] = useState<EndDayTab>('summary');
   const [confirmReset, setConfirmReset] = useState(false);
+  const [projectedPrompts, setProjectedPrompts] = useState<ProjectedPrompt[]>([]);
   const [dayDuration, setDayDurationState] = useState<DayDurationSeconds>(
     stateRef.current.settings.dayDurationSeconds,
   );
@@ -146,6 +129,7 @@ export function App() {
     const s = stateRef.current!;
     return {
       dayNumber: s.dayNumber,
+      dailySpecial: s.dailySpecial,
       clockText: formatClockTime(s.dayTimeMinutes),
       periodLabel: DAY_WAVES[getDayPeriod(s.dayTimeMinutes)].label,
       garlandsOn: s.garlandsOn,
@@ -168,10 +152,9 @@ export function App() {
   const flushPendingSounds = () => {
     const state = stateRef.current;
     if (!state) return;
-    for (const sound of state.pendingSounds) {
+    for (const sound of drainPendingSounds(state)) {
       audioRef.current?.play(sound.kind);
     }
-    state.pendingSounds.length = 0;
   };
 
   useEffect(() => {
@@ -207,6 +190,7 @@ export function App() {
     let lastTs = performance.now();
     let hudTimer = 0;
     let wasDayEnded = stateRef.current.dayEnded;
+    let lastPromptSig = '';
     const initialHint = stateRef.current.statusHint;
 
     const frame = (now: number) => {
@@ -217,7 +201,6 @@ export function App() {
       const state = stateRef.current!;
       stepGame(state, snapshot, dt);
 
-      // Auto-save automatically whenever the day completes at 19:00
       if (state.dayEnded && !wasDayEnded) {
         wasDayEnded = true;
         persistSavedGame(state);
@@ -225,15 +208,34 @@ export function App() {
         wasDayEnded = false;
       }
 
-      for (const sound of state.pendingSounds) {
+      for (const sound of drainPendingSounds(state)) {
         audioRef.current?.play(sound.kind);
       }
+      audioRef.current?.tickAmbient(state.dayTimeMinutes, Math.min(dt, 0.05));
 
       renderer.render(state);
 
       hudTimer += dt;
-      if (hudTimer >= 0.14) {
+      if (hudTimer >= 0.08) {
         hudTimer = 0;
+
+        // Project player-specific contextual action prompts onto screen coordinates
+        const nextPrompts: ProjectedPrompt[] = [];
+        let promptSig = '';
+        for (const pIdx of [0, 1] as const) {
+          const prompt = getPlayerPrompt(state, pIdx);
+          if (!prompt) continue;
+          const screen = renderer.projectToScreen(prompt.worldX, prompt.worldY, 2.35);
+          const sx = Math.round(screen.x);
+          const sy = Math.round(screen.y);
+          nextPrompts.push({ prompt, screenX: sx, screenY: sy });
+          promptSig += `${prompt.playerId}:${prompt.inputMode}:${prompt.stationId ?? ''}:${prompt.dogId ?? ''}:${prompt.subtitle ?? ''}:${sx},${sy}:${prompt.actions.map((a) => `${a.slot}=${a.label}`).join(',')}|`;
+        }
+        if (promptSig !== lastPromptSig) {
+          lastPromptSig = promptSig;
+          setProjectedPrompts(nextPrompts);
+        }
+
         const visibleHint =
           state.statusHint === initialHint ? '' : state.statusHint;
         const clockText = formatClockTime(state.dayTimeMinutes);
@@ -243,6 +245,7 @@ export function App() {
           if (
             prev.clockText === clockText &&
             prev.periodLabel === periodLabel &&
+            prev.dailySpecial === state.dailySpecial &&
             prev.garlandsOn === state.garlandsOn &&
             prev.dayEnded === state.dayEnded &&
             prev.decorMode === state.decorMode &&
@@ -263,6 +266,7 @@ export function App() {
           }
           return {
             dayNumber: state.dayNumber,
+            dailySpecial: state.dailySpecial,
             clockText,
             periodLabel,
             garlandsOn: state.garlandsOn,
@@ -294,6 +298,7 @@ export function App() {
       input.detach();
       renderer.dispose();
       rendererRef.current = null;
+      audioRef.current?.dispose();
     };
   }, []);
 
@@ -374,7 +379,6 @@ export function App() {
     setModal('none');
   };
 
-  // Interactive 3D Ground Pointer Picking & Dragging in Yard Decor Mode
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const state = stateRef.current;
     const renderer = rendererRef.current;
@@ -413,9 +417,7 @@ export function App() {
 
     const worldPos = renderer.screenToWorld(e.clientX, e.clientY);
     if (!worldPos) return;
-    if (moveYardItem(state, state.selectedDecorId, worldPos.x, worldPos.y)) {
-      state.pendingSounds.length = 0; // avoid spamming sound during smooth drag
-    }
+    moveYardItem(state, state.selectedDecorId, worldPos.x, worldPos.y, true);
   };
 
   const handleCanvasPointerUp = () => {
@@ -446,6 +448,11 @@ export function App() {
         onPointerLeave={handleCanvasPointerUp}
       />
 
+      {/* Live 3D-Projected Player-Aware Contextual Action Prompts */}
+      {modal === 'none' && !hud.dayEnded && !hud.decorMode && (
+        <StationPrompts prompts={projectedPrompts} />
+      )}
+
       {/* Compact, Airy Top HUD */}
       <header className="hud-top">
         <div className="hud-group">
@@ -470,6 +477,11 @@ export function App() {
           </div>
           <div className="hud-pill" aria-label="Cozy Hearts">
             <span>♥ {hud.cozyHearts}</span>
+          </div>
+          <div className="hud-pill special-pill" aria-label="Daily Special">
+            <span>
+              ★ Special: {ITEM_LABELS[hud.dailySpecial]} (+{COZY_BONUSES.dailySpecialCoins})
+            </span>
           </div>
           {!hud.isOpen && !hud.dayEnded && (
             <button
@@ -547,7 +559,7 @@ export function App() {
         </div>
       )}
 
-      {/* Timer-free End-of-Day Summary & Upgrade Shop (19:00 or Early Close) */}
+      {/* Timer-free End-of-Day Summary & Upgrade Shop */}
       {hud.dayEnded && !hud.decorMode && (
         <div
           className="modal-backdrop"
@@ -718,60 +730,63 @@ export function App() {
               <div className="controls-grid">
                 <div className="control-row">
                   <div>
-                    <strong>☕ Espresso ({MENU_PRICES.espresso_cup} coins):</strong> Grinder →
-                    Espresso Machine (3s) → Serve at front Counter
+                    <strong>☕ Espresso ({MENU_PRICES.espresso_cup} coins):</strong> Bean Grinder →
+                    Espresso &amp; Steam Bar → Serve at front Counter
                   </div>
                 </div>
                 <div className="control-row">
                   <div>
-                    <strong>🥛 Latte ({MENU_PRICES.latte_cup} coins):</strong> Espresso + Steamed
-                    Milk from Frother (combine on Frother, Machine, or Counter!)
+                    <strong>🥛 Latte ({MENU_PRICES.latte_cup} coins):</strong> Press Action 2 (
+                    <code>F</code> / <code>.</code>) at the Espresso &amp; Steam Bar to steam milk
+                    directly into an Espresso!
                   </div>
                 </div>
                 <div className="control-row">
                   <div>
                     <strong>🥐 Croissants ({MENU_PRICES.croissant} coins):</strong> Dough Bench
-                    (Action <code>Q</code> / <code>/</code>) → Stone Oven (10s) → Glass Display
-                    (stays warm 45s!)
+                    Action 1 (<code>Q</code> / <code>/</code>) → Stone Oven → Glass Display (warm
+                    bonus 45s!)
                   </div>
                 </div>
                 <div className="control-row">
                   <div>
                     <strong>🍞 Sourdough ({MENU_PRICES.sourdough_loaf} coins):</strong> Dough Bench
-                    (Pickup <code>E</code> / <code>Enter</code>) → Stone Oven (12s) → Serve / Display
+                    Action 2 (<code>F</code> / <code>.</code>) → Stone Oven → Serve or Display
                   </div>
                 </div>
                 <div className="control-row">
                   <div>
-                    <strong>🌿 Yard Care &amp; Dogs:</strong> Clear empty cups from picnic tables to
-                    the Wash Sink (2s), water the herb pots, fill the dog water bowl, and pet
-                    visiting dogs with Action (<code>Q</code> / <code>/</code>) for Cozy Hearts!
+                    <strong>★ Combos &amp; Yard Care:</strong> Deliver both halves of a Combo order
+                    together for +{COZY_BONUSES.comboTipCoins} coins &amp; +{COZY_BONUSES.comboBonusHearts} ♥!
+                    Drop unwanted items in the Compost Bin, wash empty cups at the Sink, water herbs,
+                    fill the dog bowl, and pet visiting dogs.
                   </div>
                 </div>
               </div>
             </div>
 
             <div className="settings-section">
-              <span className="settings-label">Local Co-op Controls</span>
+              <span className="settings-label">Local Co-op Controls (Live Prompts Show Above Every Station!)</span>
               <div className="controls-grid">
                 <div className="control-row">
                   <span className="tag-swatch p1" />
                   <div>
-                    <strong>Player 1 (Bari — Terracotta):</strong> WASD · E/Space Pickup · Q Action
+                    <strong>Player 1 (Bari — Terracotta):</strong> WASD · <code>E</code>/Space
+                    Pickup · <code>Q</code> Action 1 · <code>F</code> Action 2
                   </div>
                 </div>
                 <div className="control-row">
                   <span className="tag-swatch p2" />
                   <div>
-                    <strong>Player 2 (Milo — Sage):</strong> Arrows · Enter/RShift Pickup · / or
-                    RCtrl Action
+                    <strong>Player 2 (Milo — Sage):</strong> Arrows · <code>Enter</code>/RShift
+                    Pickup · <code>/</code> Action 1 · <code>.</code> Action 2
                   </div>
                 </div>
                 <div className="control-row">
                   <span className="tag-swatch pad" />
                   <div>
-                    <strong>Gamepads:</strong> Left Stick / D-Pad · A/Cross (Pickup) · X/Square
-                    (Action)
+                    <strong>Gamepads:</strong> Left Stick / D-Pad · <code>A</code>/Cross Pickup ·{' '}
+                    <code>X</code>/Square Action 1 · <code>Y</code>/Triangle Action 2
                   </div>
                 </div>
               </div>
@@ -833,13 +848,13 @@ export function App() {
                 <div className="control-row">
                   <span className="tag-swatch p1" />
                   <div>
-                    <strong>P1 (Bari):</strong> WASD · E/Space Pickup · Q Action
+                    <strong>P1 (Bari):</strong> WASD · E Pickup · Q Action 1 · F Action 2
                   </div>
                 </div>
                 <div className="control-row">
                   <span className="tag-swatch p2" />
                   <div>
-                    <strong>P2 (Milo):</strong> Arrows · Enter/RShift Pickup · / or RCtrl Action
+                    <strong>P2 (Milo):</strong> Arrows · Enter Pickup · / Action 1 · . Action 2
                   </div>
                 </div>
               </div>

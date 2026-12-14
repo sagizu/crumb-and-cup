@@ -1,5 +1,7 @@
 export type PlayerId = 1 | 2;
 
+export type InputMode = 'keyboard' | 'gamepad';
+
 export type DayDurationSeconds = 480 | 600 | 720;
 
 export type DayPeriod = 'morning' | 'midday' | 'afternoon' | 'sunset';
@@ -7,7 +9,6 @@ export type DayPeriod = 'morning' | 'midday' | 'afternoon' | 'sunset';
 export type StationKind =
   | 'grinder'
   | 'espresso'
-  | 'frother'
   | 'counter'
   | 'dough_bench'
   | 'stone_oven'
@@ -16,6 +17,7 @@ export type StationKind =
   | 'planter'
   | 'dog_bowl'
   | 'sink'
+  | 'compost'
   | 'open_sign';
 
 export type MenuItemKind =
@@ -64,14 +66,20 @@ export interface StationState {
   solid: boolean;
   /** Single item currently resting on this station */
   item: HeldItem | null;
-  /** Stock of individual pastries in the glass display case (up to DISPLAY_CASE_CAPACITY) */
+  /** Stock of individual pastries in the glass display case */
   displayStock: HeldItem[];
-  /** Current crafting progress (0..1) */
+  /** Current primary crafting progress (0..1) */
   progress: number;
   /** Duration in seconds of the active station process (0 when idle) */
   processDuration: number;
-  /** Output item that appears when process finishes (null for sink wash) */
+  /** Output item that appears when primary process finishes (null for sink wash) */
   processingOutput: ItemKind | null;
+  /** Built-in milk steam wand progress on the merged Espresso & Steam Bar (0..1) */
+  steamProgress: number;
+  /** Duration of active milk steaming on the side wand (0 when idle) */
+  steamDuration: number;
+  /** True when fresh steamed milk is ready in the side pitcher on the Espresso Bar */
+  steamReady: boolean;
   /** True while sink is washing a cup */
   isWashing: boolean;
   /** Visual feedback timer (0..1) when an action is performed */
@@ -104,10 +112,17 @@ export interface CustomerState {
   counterSlot: number | null;
   /** Assigned picnic table station ID once seated / heading to sit */
   tableStationId: string | null;
+  /** Primary requested menu item */
   order: MenuItemKind;
+  /** Optional second item for 2-player "Crumb & Cup Pairing Combo" orders */
+  order2: MenuItemKind | null;
+  /** True once `order` has been delivered (used for pairing combos) */
+  orderDone: boolean;
+  /** True once `order2` has been delivered (used for pairing combos) */
+  order2Done: boolean;
   /** Item physically carried in customer's hands (walking to table or leaving takeaway) */
   carriedItem: HeldItem | null;
-  /** Wait time in seconds — used only for swift-service tip bonus (ZERO rage/walkout) */
+  /** Wait time in seconds — used for swift tip bonus & polite zero-stress departure */
   waitTime: number;
   /** Remaining seconds enjoying their order at a picnic table */
   enjoyTimer: number;
@@ -116,6 +131,8 @@ export interface CustomerState {
   hairColor: string;
   skinColor: string;
   servedHappy: boolean;
+  /** True if guest waved goodbye politely after generous waiting window (zero anger/penalty) */
+  politeDeparted: boolean;
   hasDog: boolean;
 }
 
@@ -151,6 +168,8 @@ export interface PlayerState {
   highlightedStationId: string | null;
   /** Dog currently within cozy petting range */
   highlightedDogId: number | null;
+  /** Most recently used input device for dynamic on-screen key prompts */
+  inputMode: InputMode;
   /** Brief animation timer on pickup/action */
   interactBounce: number;
   apronColor: string;
@@ -162,12 +181,34 @@ export interface PlayerInputFrame {
   moveY: number;
   pickupPressed: boolean;
   actionPressed: boolean;
+  secondaryActionPressed?: boolean;
+  inputMode?: InputMode;
 }
 
 export interface InputSnapshot {
   p1: PlayerInputFrame;
   p2: PlayerInputFrame;
   connectedGamepads: number;
+}
+
+export type PromptActionSlot = 'pickup' | 'action1' | 'action2';
+
+export interface PromptAction {
+  slot: PromptActionSlot;
+  label: string;
+  tone?: 'primary' | 'serve' | 'cozy';
+}
+
+export interface PlayerStationPrompt {
+  playerId: PlayerId;
+  inputMode: InputMode;
+  stationId: string | null;
+  dogId: number | null;
+  title: string;
+  subtitle?: string;
+  worldX: number;
+  worldY: number;
+  actions: PromptAction[];
 }
 
 export type ParticleKind = 'steam' | 'heart' | 'leaf' | 'sparkle' | 'droplet';
@@ -233,11 +274,16 @@ export type SoundEventKind =
   | 'grind'
   | 'brew'
   | 'froth'
+  | 'dough_pat'
   | 'oven_bell'
   | 'serve'
+  | 'combo'
   | 'coins'
   | 'wash'
+  | 'compost'
   | 'dog_bark'
+  | 'polite_bye'
+  | 'snap_tick'
   | 'garlands_on'
   | 'day_end'
   | 'purchase'
@@ -263,6 +309,8 @@ export interface InitialStateOptions extends Partial<GameSettings> {
 export interface GameState {
   timeElapsed: number;
   dayNumber: number;
+  /** Rotating menu item earning +3 bonus coins today */
+  dailySpecial: MenuItemKind;
   /** In-game clock in minutes since midnight: 420 (07:00) -> 1140 (19:00) */
   dayTimeMinutes: number;
   /** True once 19:00 is reached (or day wrapped early via Open/Closed sign) */
