@@ -104,3 +104,18 @@
 | S6-5 | `code-reviewer` | Audit pathfinding performance, GPU disposal for companion/child rigs & party bubble textures, and pure engine separation | Clean `PASS` sign-off at 60 FPS | DONE |
 | S6-6 | `playtester` | Blind live browser playtest verifying guests walk around tables without clipping, couples & families sit together on benches, and purchasing the Digital Order Board unlocks the live Order Ticket Rail & 3D screen | Zero P0/P1 visual/UX issues | DONE |
 | S6-7 | `qa-engineer` | Run `typecheck`, `test`, `build`, verify live screenshots, push to GitHub, and confirm CI green | All tests, screenshots, and CI green | DONE |
+
+---
+
+## Sprint 7 — Challenge, Economy Rebalance, Real Trays & Sink, Restock, Rush Hours & Busboy Helper (Milestone 7)
+**Goal:** Transform Crumb & Cup into a genuinely engaging, replayable Cozy Co-op loop with meaningful operational logistics (limited dining trays + dirty tray washing at the Sink, pantry restock crate for beans/milk/flour, Morning & Afternoon Rush Hours, Day-over-Day escalation, Service Streaks, Bronze/Silver/Gold Daily Medal Goals, Cozy vs. Bustling difficulty switch, hireable autonomous 3D Busboy Helper, and accidental Mute-on-Enter bug fix).
+
+| ID | Agent | Task | Definition of Done | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| S7-1 | `project-manager` | Define Sprint 7 tasks & DoD in `TASK_BOARD.md` | Sprint 7 tracked cleanly | DONE |
+| S7-2 | `game-designer` | Rebalance menu prices, bonuses, tiered Shop pricing (`140–480` coins), `extra_trays` & `busboy_helper` upgrades, Rush Hour windows, Daily Medal Goals, and `cozy`/`bustling` difficulty in `types.ts` & `config.ts` | Day 1 yields ~180–260 coins; multi-day progression feels rewarding | DONE |
+| S7-3 | `game-developer` | Fix `Enter` focus/Mute bug in `input.ts`, implement dining trays (`cleanTrays`/`dirty_tray`/Sink washing), `supply_crate` + `supply_basket` restocking, Rush Hour & day scaling, service streaks, daily medals, and A* autonomous `BusboyState` helper in `engine.ts` | Pure `engine.ts` + Vitest suite cover all Sprint 7 mechanics with zero soft-locks | DONE |
+| S7-4 | `ui-ux-artist` | Render 3D Wooden Supply Crate, 3D Dirty Serving Trays, hopper bean level visual, and adorable 3D Busboy Helper in `renderer.ts`; add HUD Tray Counter, Rush Badge, Daily Goal Medal tracker, Difficulty toggle in Settings, and blurred HUD buttons in `App.tsx` | Clear at-a-glance operational state with zero clutter | DONE |
+| S7-5 | `code-reviewer` | Audit Busboy AI pathing, zero-soft-lock tray/restock rules, GPU disposal, and 60 FPS performance | Clean `PASS` sign-off | DONE |
+| S7-6 | `playtester` | Blind live browser playtest verifying Mute bug fix, tray washing at Sink, Pantry Basket restock, Rush Hour pacing, and Busboy Helper clearing tables live | Zero P0/P1 blockers | DONE |
+| S7-7 | `qa-engineer` | Run `typecheck`, `test`, `build`, verify live screenshots, push to GitHub, and confirm CI green | All tests, screenshots, and CI green | DONE |

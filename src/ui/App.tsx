@@ -10,6 +10,7 @@ import {
   UPGRADE_CATALOG,
   YARD_PROP_CATALOG,
   formatClockTime,
+  getDailyGoalTargets,
   getDayPeriod,
 } from '../game/config';
 import {
@@ -25,6 +26,7 @@ import {
   selectDecorItem,
   setDayDuration,
   setDecorMode,
+  setDifficulty,
   setMuted,
   startNextDay,
   stepGame,
@@ -35,6 +37,8 @@ import { CrumbAndCupRenderer } from '../game/renderer';
 import { clearSavedGame, loadSavedGame, persistSavedGame } from '../game/save';
 import type {
   DayDurationSeconds,
+  DayMedal,
+  GameDifficulty,
   GameState,
   ItemKind,
   MenuItemKind,
@@ -64,6 +68,11 @@ interface HudSnapshot {
   dailyCoins: number;
   dailyHearts: number;
   dailyServed: number;
+  dailyMedal: DayMedal;
+  serviceStreak: number;
+  cleanTrays: number;
+  maxTrays: number;
+  isRushHour: boolean;
   isOpen: boolean;
   purchasedUpgrades: UpgradeId[];
   yardPropCount: number;
@@ -139,6 +148,9 @@ export function App() {
   const [dayDuration, setDayDurationState] = useState<DayDurationSeconds>(
     stateRef.current.settings.dayDurationSeconds,
   );
+  const [difficulty, setDifficultyState] = useState<GameDifficulty>(
+    stateRef.current.settings.difficulty,
+  );
   const [muted, setMutedState] = useState<boolean>(
     stateRef.current.settings.muted,
   );
@@ -158,6 +170,11 @@ export function App() {
       dailyCoins: s.dailyCoins,
       dailyHearts: s.dailyHearts,
       dailyServed: s.dailyServed,
+      dailyMedal: s.dailyMedal,
+      serviceStreak: s.serviceStreak,
+      cleanTrays: s.cleanTrays,
+      maxTrays: s.maxTrays,
+      isRushHour: s.isRushHour,
       isOpen: s.isOpen,
       purchasedUpgrades: [...s.purchasedUpgrades],
       yardPropCount: s.yardProps.length,
@@ -321,6 +338,11 @@ export function App() {
             prev.dailyCoins === state.dailyCoins &&
             prev.dailyHearts === state.dailyHearts &&
             prev.dailyServed === state.dailyServed &&
+            prev.dailyMedal === state.dailyMedal &&
+            prev.serviceStreak === state.serviceStreak &&
+            prev.cleanTrays === state.cleanTrays &&
+            prev.maxTrays === state.maxTrays &&
+            prev.isRushHour === state.isRushHour &&
             prev.isOpen === state.isOpen &&
             prev.purchasedUpgrades.length === state.purchasedUpgrades.length &&
             prev.yardPropCount === state.yardProps.length &&
@@ -344,6 +366,11 @@ export function App() {
             dailyCoins: state.dailyCoins,
             dailyHearts: state.dailyHearts,
             dailyServed: state.dailyServed,
+            dailyMedal: state.dailyMedal,
+            serviceStreak: state.serviceStreak,
+            cleanTrays: state.cleanTrays,
+            maxTrays: state.maxTrays,
+            isRushHour: state.isRushHour,
             isOpen: state.isOpen,
             purchasedUpgrades: [...state.purchasedUpgrades],
             yardPropCount: state.yardProps.length,
@@ -382,6 +409,14 @@ export function App() {
     setDayDurationState(duration);
     if (stateRef.current) {
       setDayDuration(stateRef.current, duration);
+      persistSavedGame(stateRef.current);
+    }
+  };
+
+  const handleSelectDifficulty = (nextDiff: GameDifficulty) => {
+    setDifficultyState(nextDiff);
+    if (stateRef.current) {
+      setDifficulty(stateRef.current, nextDiff);
       persistSavedGame(stateRef.current);
     }
   };
@@ -439,6 +474,7 @@ export function App() {
       Object.assign(stateRef.current, fresh);
     }
     setDayDurationState(fresh.settings.dayDurationSeconds);
+    setDifficultyState(fresh.settings.difficulty);
     setMutedState(fresh.settings.muted);
     audioRef.current?.setMuted(fresh.settings.muted);
     setConfirmReset(false);
@@ -550,7 +586,9 @@ export function App() {
             <span>
               Day {hud.dayNumber} · {hud.clockText}
             </span>
-            {hud.garlandsOn ? (
+            {hud.isRushHour && hud.isOpen && !hud.dayEnded ? (
+              <span className="status-badge rush">⚡ Rush</span>
+            ) : hud.garlandsOn ? (
               <span className="status-badge sunset">✨ {hud.periodLabel}</span>
             ) : (
               <span className={`status-badge ${hud.isOpen ? 'open' : 'closed'}`}>
@@ -564,16 +602,56 @@ export function App() {
           <div className="hud-pill" aria-label="Cozy Hearts">
             <span>♥ {hud.cozyHearts}</span>
           </div>
+          <div
+            className={`hud-pill${hud.cleanTrays <= 1 ? ' tray-low-pill' : ''}`}
+            aria-label="Clean Serving Trays"
+            title="Clean serving trays for dine-in picnic tables (wash dirty trays at Sink!)"
+          >
+            <span>
+              🍽️ {hud.cleanTrays}/{hud.maxTrays}
+            </span>
+          </div>
+          {(() => {
+            const goals = getDailyGoalTargets(hud.dayNumber, difficulty);
+            const nextGoal =
+              hud.dailyServed < goals.bronze
+                ? goals.bronze
+                : hud.dailyServed < goals.silver
+                  ? goals.silver
+                  : goals.gold;
+            const icon =
+              hud.dailyMedal === 'gold'
+                ? '🥇'
+                : hud.dailyMedal === 'silver'
+                  ? '🥈'
+                  : hud.dailyMedal === 'bronze'
+                    ? '🥉'
+                    : '🎯';
+            return (
+              <div
+                className="hud-pill"
+                aria-label="Daily Goal Progress"
+                title={`Bronze ${goals.bronze} · Silver ${goals.silver} · Gold ${goals.gold}`}
+              >
+                <span>
+                  {icon} {hud.dailyServed}/{nextGoal}
+                </span>
+              </div>
+            );
+          })()}
           <div className="hud-pill special-pill" aria-label="Daily Special">
             <span>
-              ★ Special: {ITEM_LABELS[hud.dailySpecial]} (+{COZY_BONUSES.dailySpecialCoins})
+              ★ {ITEM_LABELS[hud.dailySpecial]} (+{COZY_BONUSES.dailySpecialCoins})
             </span>
           </div>
           {!hud.isOpen && !hud.dayEnded && (
             <button
               type="button"
               className="hud-btn"
-              onClick={handleWrapUpEarly}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                handleWrapUpEarly();
+              }}
             >
               Wrap Up Day
             </button>
@@ -587,7 +665,10 @@ export function App() {
           <button
             type="button"
             className="hud-btn icon-only"
-            onClick={handleToggleMute}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              handleToggleMute();
+            }}
             aria-label={muted ? 'Unmute audio' : 'Mute audio'}
             title={muted ? 'Unmute' : 'Sound On'}
           >
@@ -596,7 +677,10 @@ export function App() {
           <button
             type="button"
             className="hud-btn icon-only"
-            onClick={() => setModal(modal === 'help' ? 'none' : 'help')}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              setModal(modal === 'help' ? 'none' : 'help');
+            }}
             aria-label="Recipes & Controls Help"
             title="Recipes & Controls"
           >
@@ -605,7 +689,10 @@ export function App() {
           <button
             type="button"
             className="hud-btn"
-            onClick={() => setModal(modal === 'settings' ? 'none' : 'settings')}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              setModal(modal === 'settings' ? 'none' : 'settings');
+            }}
           >
             ⚙ Settings
           </button>
@@ -699,6 +786,25 @@ export function App() {
                     <div className="stat-label">Cozy Hearts</div>
                   </div>
                 </div>
+                {(() => {
+                  const goals = getDailyGoalTargets(hud.dayNumber, difficulty);
+                  const medalLabel =
+                    hud.dailyMedal === 'gold'
+                      ? '🥇 Gold Service Medal!'
+                      : hud.dailyMedal === 'silver'
+                        ? '🥈 Silver Service Medal!'
+                        : hud.dailyMedal === 'bronze'
+                          ? '🥉 Bronze Service Medal!'
+                          : '🎯 Daily Goal Progress';
+                  return (
+                    <div className="medal-summary-bar">
+                      <strong>{medalLabel}</strong>
+                      <span>
+                        Bronze {goals.bronze} · Silver {goals.silver} · Gold {goals.gold}
+                      </span>
+                    </div>
+                  );
+                })()}
               </>
             ) : (
               <div>
@@ -842,10 +948,10 @@ export function App() {
                 </div>
                 <div className="control-row">
                   <div>
-                    <strong>★ Combos &amp; Yard Care:</strong> Deliver both halves of a Combo order
-                    together for +{COZY_BONUSES.comboTipCoins} coins &amp; +{COZY_BONUSES.comboBonusHearts} ♥!
-                    Drop unwanted items in the Compost Bin, wash empty cups at the Sink, water herbs,
-                    fill the dog bowl, and pet visiting dogs.
+                    <strong>★ Parties, Trays &amp; Pantry:</strong> Dine-in guests use wooden trays
+                    (🍽️) — clear Dirty Trays from tables and wash them at the Sink! Refill Coffee
+                    Beans, Milk &amp; Flour anytime using a Pantry Basket from the wooden Crate
+                    beside the cart. Water herbs, fill the dog bowl, and pet visiting dogs for extra ♥.
                   </div>
                 </div>
               </div>
@@ -906,6 +1012,28 @@ export function App() {
               >
                 Close
               </button>
+            </div>
+
+            <div className="settings-section">
+              <span className="settings-label">
+                Café Pace &amp; Challenge (Auto-Saved)
+              </span>
+              <div className="duration-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
+                <button
+                  type="button"
+                  className={`duration-option ${difficulty === 'cozy' ? 'active' : ''}`}
+                  onClick={() => handleSelectDifficulty('cozy')}
+                >
+                  🌿 Cozy (Relaxed)
+                </button>
+                <button
+                  type="button"
+                  className={`duration-option ${difficulty === 'bustling' ? 'active' : ''}`}
+                  onClick={() => handleSelectDifficulty('bustling')}
+                >
+                  ⚡ Bustling (Challenging)
+                </button>
+              </div>
             </div>
 
             <div className="settings-section">

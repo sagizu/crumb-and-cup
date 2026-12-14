@@ -27,14 +27,25 @@ export class InputManager {
   private attached = false;
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
+    const target = event.target;
+    const inTextOrDialog =
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      (target instanceof HTMLElement && Boolean(target.closest('[role="dialog"]')));
+    if (inTextOrDialog) {
+      return;
+    }
+
     const code = event.code;
     if (
       code === 'ArrowUp' ||
       code === 'ArrowDown' ||
       code === 'ArrowLeft' ||
       code === 'ArrowRight' ||
-      code === 'Space'
+      code === 'Space' ||
+      code === 'Enter'
     ) {
+      // Prevent Enter/Space from accidentally clicking a focused HUD button (e.g. Mute!) during gameplay
       event.preventDefault();
     }
     if (!this.keysDown.has(code)) {

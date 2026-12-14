@@ -4,6 +4,10 @@ export type InputMode = 'keyboard' | 'gamepad';
 
 export type DayDurationSeconds = 480 | 600 | 720;
 
+export type GameDifficulty = 'cozy' | 'bustling';
+
+export type DayMedal = 'none' | 'bronze' | 'silver' | 'gold';
+
 export type DayPeriod = 'morning' | 'midday' | 'afternoon' | 'sunset';
 
 export type StationKind =
@@ -18,6 +22,7 @@ export type StationKind =
   | 'dog_bowl'
   | 'sink'
   | 'compost'
+  | 'supply_crate'
   | 'open_sign';
 
 export type MenuItemKind =
@@ -32,7 +37,9 @@ export type ItemKind =
   | 'croissant_tray_raw'
   | 'croissant_tray_baked'
   | 'sourdough_dough'
+  | 'supply_basket'
   | MenuItemKind
+  | 'dirty_tray'
   | 'empty_cup';
 
 export interface HeldItem {
@@ -80,8 +87,12 @@ export interface StationState {
   steamDuration: number;
   /** True when fresh steamed milk is ready in the side pitcher on the Espresso Bar */
   steamReady: boolean;
-  /** True while sink is washing a cup */
+  /** True while sink is washing a cup or tray */
   isWashing: boolean;
+  /** Remaining ingredient stock (beans on grinder, milk on espresso bar, flour on dough bench; 0 = needs restock) */
+  stock: number;
+  /** Maximum ingredient stock for this station (0 for stations that do not consume supplies) */
+  maxStock: number;
   /** Visual feedback timer (0..1) when an action is performed */
   actionPulse: number;
   /** Station-specific cozy state (e.g., watered planter, filled dog bowl, open sign) */
@@ -271,14 +282,39 @@ export interface Particle {
   color: string;
 }
 
+export type BusboyPhase =
+  | 'idle'
+  | 'walking_to_table'
+  | 'carrying_to_sink'
+  | 'washing'
+  | 'returning_home';
+
+export interface BusboyState {
+  name: string;
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  facingX: number;
+  facingY: number;
+  walkCycle: number;
+  phase: BusboyPhase;
+  targetTableId: string | null;
+  heldItem: HeldItem | null;
+  washTimer: number;
+  path: Vec2[];
+}
+
 export type UpgradeId =
   | 'order_board'
   | 'faster_grinder'
+  | 'extra_trays'
   | 'bigger_oven'
   | 'extra_table'
   | 'umbrella_canopy'
   | 'lush_planters'
-  | 'deluxe_dog_station';
+  | 'deluxe_dog_station'
+  | 'busboy_helper';
 
 export type YardPropKind =
   | 'olive_pot'
@@ -341,6 +377,7 @@ export interface SoundEvent {
 export interface GameSettings {
   dayDurationSeconds: DayDurationSeconds;
   muted: boolean;
+  difficulty: GameDifficulty;
 }
 
 export interface InitialStateOptions extends Partial<GameSettings> {
@@ -371,6 +408,17 @@ export interface GameState {
   dailyCoins: number;
   dailyHearts: number;
   dailyServed: number;
+  /** Consecutive parties served before polite departure (rewards flow streak tips!) */
+  serviceStreak: number;
+  /** Highest daily medal already awarded today so bonus coins pay once per tier */
+  dailyMedal: DayMedal;
+  /** Clean reusable wooden serving trays available for dine-in guests */
+  cleanTrays: number;
+  maxTrays: number;
+  /** True during Morning (08:30–10:30) or Afternoon (15:30–17:30) Rush Hours */
+  isRushHour: boolean;
+  /** Autonomous 3D Busboy / Dishwasher Helper once `busboy_helper` upgrade is unlocked */
+  busboy: BusboyState | null;
   isOpen: boolean;
   settings: GameSettings;
   purchasedUpgrades: UpgradeId[];

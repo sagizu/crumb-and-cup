@@ -13,9 +13,12 @@ import {
   WARM_PASTRY_DURATION,
   YARD_BOUNDS,
   formatClockTime,
+  getDailyGoalTargets,
   getDailySpecialForDay,
   getDayPeriod,
+  getEffectiveSpawnInterval,
   getPicnicTableSeats,
+  isRushHourTime,
 } from './config';
 import {
   buyUpgrade,
@@ -29,6 +32,7 @@ import {
   moveYardItem,
   serializeSaveState,
   setDayDuration,
+  setDifficulty,
   spawnCustomer,
   startNextDay,
   stepGame,
@@ -295,7 +299,7 @@ describe('Crumb & Cup — Engine & Sprint 5 Overcooked × Leafy Corner', () => {
   it('supports dogs (petting & water bowl), plant watering, upgrades, decor safety, and save/load round-trip', () => {
     const state = createInitialState();
     state.isOpen = false;
-    state.coins = 300;
+    state.coins = 1200;
     state.dayNumber = 3;
     setDayDuration(state, 600);
 
@@ -433,12 +437,12 @@ describe('Crumb & Cup — Engine & Sprint 5 Overcooked × Leafy Corner', () => {
   it('routes guests around picnic tables via A*, serves Couple & Family parties onto 4 bench seats, and unlocks Digital Order Board', () => {
     const state = createInitialState();
     state.isOpen = false;
-    state.coins = 100;
+    state.coins = 200;
 
-    // 1. Unlock Digital Order Board upgrade (50 coins)
+    // 1. Unlock Digital Order Board upgrade (140 coins)
     expect(buyUpgrade(state, 'order_board')).toBe(true);
     expect(hasUpgrade(state, 'order_board')).toBe(true);
-    expect(state.coins).toBe(50);
+    expect(state.coins).toBe(60);
 
     // 2. Obstacle-free A* pathfinding routes AROUND picnic tables (never cutting straight through table interiors!)
     const table2 = state.stations.find((s) => s.id === 'table_2')!;
@@ -540,5 +544,112 @@ describe('Crumb & Cup — Engine & Sprint 5 Overcooked × Leafy Corner', () => {
       expect(Math.hypot(comp.x - expectedSeat.x, comp.y - expectedSeat.y)).toBeLessThan(2);
     }
     expect(family.enjoyTimer).toBeGreaterThan(15);
+  });
+
+  it('enforces dining tray loop + Sink washing, Pantry Crate restocking, Rush Hours, Daily Medals, and autonomous Busboy Helper', () => {
+    const state = createInitialState({ startHour: 9 }); // 09:00 = Morning Coffee Rush!
+    state.isOpen = false;
+    expect(state.isRushHour).toBe(true);
+    expect(isRushHourTime(9 * 60)).toBe(true);
+
+    // Difficulty switch speeds up spawn cadence in Bustling mode
+    const cozyGap = getEffectiveSpawnInterval(9 * 60, 1, 'cozy');
+    setDifficulty(state, 'bustling');
+    const bustlingGap = getEffectiveSpawnInterval(9 * 60, 1, 'bustling');
+    expect(bustlingGap).toBeLessThan(cozyGap);
+    setDifficulty(state, 'cozy');
+
+    // 1. Pantry Crate restocking loop for empty Grinder beans
+    const grinder = state.stations.find((s) => s.id === 'grinder')!;
+    const crate = state.stations.find((s) => s.id === 'supply_crate')!;
+    grinder.stock = 0;
+    const p1 = state.players[0];
+    p1.x = grinder.x + grinder.w * 0.5;
+    p1.y = grinder.y + grinder.h + 18;
+    p1.facingX = 0;
+    p1.facingY = -1;
+    const tryGrind = emptyInput();
+    tryGrind.p1.actionPressed = true;
+    stepGame(state, tryGrind, 0.016);
+    expect(grinder.processDuration).toBe(0); // Blocked while empty!
+
+    // Pick up Pantry Basket at Supply Crate and refill Grinder
+    p1.x = crate.x + crate.w + 18;
+    p1.y = crate.y + crate.h * 0.5;
+    p1.facingX = -1;
+    p1.facingY = 0;
+    const grabBasket = emptyInput();
+    grabBasket.p1.pickupPressed = true;
+    stepGame(state, grabBasket, 0.016);
+    expect(state.players[0].heldItem?.kind).toBe('supply_basket');
+
+    p1.x = grinder.x + grinder.w * 0.5;
+    p1.y = grinder.y + grinder.h + 18;
+    p1.facingX = 0;
+    p1.facingY = -1;
+    const refillIn = emptyInput();
+    refillIn.p1.pickupPressed = true;
+    stepGame(state, refillIn, 0.016);
+    expect(grinder.stock).toBe(grinder.maxStock);
+    expect(state.players[0].heldItem).toBeNull();
+
+    // 2. Dining Trays + Zero Soft-Lock Fallback when 0 trays remain
+    const counter = state.stations.find((s) => s.id === 'counter')!;
+    counter.item = null;
+    state.cleanTrays = 0;
+    const fallbackGuest = spawnCustomer(state, 'espresso_cup', 'table', false, null)!;
+    fallbackGuest.x = fallbackGuest.targetX;
+    fallbackGuest.y = fallbackGuest.targetY;
+    fallbackGuest.path = [];
+    fallbackGuest.phase = 'waiting_at_counter';
+    p1.heldItem = { kind: 'espresso_cup', warm: true };
+    p1.x = counter.x + counter.w * 0.5;
+    p1.y = counter.y - 24;
+    p1.facingX = 0;
+    p1.facingY = 1;
+    const serveNoTray = emptyInput();
+    serveNoTray.p1.pickupPressed = true;
+    stepGame(state, serveNoTray, 0.016);
+    expect(fallbackGuest.phase).toBe('leaving'); // Clean Eco Take-Away fallback — zero soft-lock!
+
+    // 3. Daily Goal Bronze Medal award
+    const goals = getDailyGoalTargets(1, 'cozy');
+    state.dailyServed = goals.bronze - 1;
+    state.cleanTrays = 4;
+    const bronzeGuest = spawnCustomer(state, 'espresso_cup', 'takeaway', false, null)!;
+    bronzeGuest.x = bronzeGuest.targetX;
+    bronzeGuest.y = bronzeGuest.targetY;
+    bronzeGuest.path = [];
+    bronzeGuest.phase = 'waiting_at_counter';
+    p1.heldItem = { kind: 'espresso_cup', warm: true };
+    const serveBronze = emptyInput();
+    serveBronze.p1.pickupPressed = true;
+    stepGame(state, serveBronze, 0.016);
+    expect(state.dailyMedal).toBe('bronze');
+
+    // 4. Protect Dirty Trays from accidental composting right beside the Wash Sink!
+    const compost = state.stations.find((s) => s.id === 'compost')!;
+    p1.heldItem = { kind: 'dirty_tray' };
+    p1.x = compost.x + compost.w * 0.5;
+    p1.y = compost.y + compost.h + 16;
+    p1.facingX = 0;
+    p1.facingY = -1;
+    const tryCompostTray = emptyInput();
+    tryCompostTray.p1.pickupPressed = true;
+    stepGame(state, tryCompostTray, 0.016);
+    expect(state.players[0].heldItem?.kind).toBe('dirty_tray');
+    p1.heldItem = null;
+
+    // 5. Hire Autonomous 3D Busboy Helper ("Nadav") -> clears dirty_tray off table_1 -> washes at Sink -> restores cleanTrays!
+    state.coins = 600;
+    expect(buyUpgrade(state, 'busboy_helper')).toBe(true);
+    expect(state.busboy).not.toBeNull();
+    const table1 = state.stations.find((s) => s.id === 'table_1')!;
+    table1.item = { kind: 'dirty_tray' };
+    state.cleanTrays = 3;
+
+    advanceTime(state, 24);
+    expect(table1.item).toBeNull();
+    expect(state.cleanTrays).toBe(4);
   });
 });

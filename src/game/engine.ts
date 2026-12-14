@@ -26,15 +26,20 @@ import {
   PROCESS_TIMES,
   SMART_SNAP_LOOKAHEAD,
   SMART_SNAP_RANGE,
+  STATION_STOCK_CAPS,
+  TRAY_CAPACITY,
   UPGRADE_CATALOG,
   WARM_PASTRY_DURATION,
   WORLD_HEIGHT,
   WORLD_WIDTH,
   YARD_BOUNDS,
   YARD_PROP_CATALOG,
+  getDailyGoalTargets,
   getDailySpecialForDay,
   getDayPeriod,
+  getEffectiveSpawnInterval,
   getPicnicTableSeats,
+  isRushHourTime,
 } from './config';
 import {
   findYardPath,
@@ -42,9 +47,12 @@ import {
   resolveActorObstacles,
 } from './pathfinding';
 import type {
+  BusboyState,
   CustomerState,
   DayDurationSeconds,
+  DayMedal,
   DogState,
+  GameDifficulty,
   GameSettings,
   GameState,
   HeldItem,
@@ -73,6 +81,113 @@ import type {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
+}
+
+const BUSBOY_HOME: Vec2 = { x: 1004, y: 248 };
+const BUSBOY_SINK_SPOT: Vec2 = { x: 886, y: 234 };
+const BUSBOY_SPEED = 138;
+const BUSBOY_WASH_SEC = 2.4;
+
+function createBusboy(): BusboyState {
+  return {
+    name: 'Nadav',
+    x: BUSBOY_HOME.x,
+    y: BUSBOY_HOME.y,
+    targetX: BUSBOY_HOME.x,
+    targetY: BUSBOY_HOME.y,
+    facingX: -1,
+    facingY: 0,
+    walkCycle: 0,
+    phase: 'idle',
+    targetTableId: null,
+    heldItem: null,
+    washTimer: 0,
+    path: [],
+  };
+}
+
+function getStockCapForStation(state: GameState, kind: StationState['kind']): number {
+  if (kind === 'grinder') {
+    return hasUpgrade(state, 'faster_grinder')
+      ? STATION_STOCK_CAPS.grinderUpgraded
+      : STATION_STOCK_CAPS.grinderBase;
+  }
+  if (kind === 'espresso') {
+    return hasUpgrade(state, 'faster_grinder')
+      ? STATION_STOCK_CAPS.espressoMilkUpgraded
+      : STATION_STOCK_CAPS.espressoMilkBase;
+  }
+  if (kind === 'dough_bench') {
+    return hasUpgrade(state, 'bigger_oven')
+      ? STATION_STOCK_CAPS.doughFlourUpgraded
+      : STATION_STOCK_CAPS.doughFlourBase;
+  }
+  return 0;
+}
+
+function syncStationStockCapacities(state: GameState, refillAll = false): void {
+  for (const station of state.stations) {
+    const cap = getStockCapForStation(state, station.kind);
+    if (cap > 0) {
+      const prevMax = station.maxStock;
+      station.maxStock = cap;
+      if (refillAll) {
+        station.stock = cap;
+      } else if (cap > prevMax) {
+        station.stock = Math.min(cap, station.stock + (cap - prevMax));
+      } else {
+        station.stock = Math.min(cap, station.stock);
+      }
+    }
+  }
+  const trayCap = hasUpgrade(state, 'extra_trays')
+    ? TRAY_CAPACITY.upgraded
+    : TRAY_CAPACITY.base;
+  const prevTrays = state.maxTrays;
+  state.maxTrays = trayCap;
+  if (refillAll) {
+    state.cleanTrays = trayCap;
+  } else if (trayCap > prevTrays) {
+    state.cleanTrays = Math.min(trayCap, state.cleanTrays + (trayCap - prevTrays));
+  }
+}
+
+const MEDAL_RANK: Record<DayMedal, number> = {
+  none: 0,
+  bronze: 1,
+  silver: 2,
+  gold: 3,
+};
+
+function checkAndAwardDailyMedal(state: GameState): string | null {
+  const targets = getDailyGoalTargets(state.dayNumber, state.settings.difficulty);
+  let targetMedal: DayMedal = 'none';
+  if (state.dailyServed >= targets.gold) targetMedal = 'gold';
+  else if (state.dailyServed >= targets.silver) targetMedal = 'silver';
+  else if (state.dailyServed >= targets.bronze) targetMedal = 'bronze';
+
+  if (MEDAL_RANK[targetMedal] <= MEDAL_RANK[state.dailyMedal]) {
+    return null;
+  }
+
+  let reward = 0;
+  const order: Exclude<DayMedal, 'none'>[] = ['bronze', 'silver', 'gold'];
+  for (const tier of order) {
+    if (
+      MEDAL_RANK[tier] > MEDAL_RANK[state.dailyMedal] &&
+      MEDAL_RANK[tier] <= MEDAL_RANK[targetMedal]
+    ) {
+      reward += targets.rewards[tier];
+    }
+  }
+
+  state.dailyMedal = targetMedal;
+  state.coins += reward;
+  state.dailyCoins += reward;
+  emitSound(state, 'celebration');
+  const icon = targetMedal === 'gold' ? '🥇' : targetMedal === 'silver' ? '🥈' : '🥉';
+  const label = targetMedal.charAt(0).toUpperCase() + targetMedal.slice(1);
+  return `${icon} ${label} Goal Reached! +${reward} coins`;
 }
 
 export function hasUpgrade(state: GameState, id: UpgradeId): boolean {
@@ -526,6 +641,23 @@ function repathMovingParties(state: GameState): void {
       }
     }
   }
+
+  // Also keep Busboy Helper pathing cleanly around any newly moved tables/props!
+  const b = state.busboy;
+  if (b) {
+    if (b.phase === 'walking_to_table' && b.targetTableId) {
+      const table = state.stations.find((s) => s.id === b.targetTableId);
+      if (table) {
+        assignRouteToTarget(state, b, table.x + table.w * 0.5, table.y - 26);
+      }
+    } else if (b.phase === 'carrying_to_sink') {
+      const rampPath = findYardPath(state, b.x, b.y, BUSBOY_HOME.x, BUSBOY_HOME.y);
+      rampPath.push({ x: BUSBOY_SINK_SPOT.x, y: BUSBOY_SINK_SPOT.y });
+      b.path = rampPath;
+    } else if (b.phase === 'returning_home') {
+      assignRouteToTarget(state, b, BUSBOY_HOME.x, BUSBOY_HOME.y);
+    }
+  }
 }
 
 /**
@@ -596,7 +728,7 @@ function serveCounterCustomer(
   ) {
     tip += COZY_BONUSES.warmPastryTipCoins;
     heartsEarned += 1;
-    bonusTags.push('Warm Oven +4');
+    bonusTags.push(`Warm Oven +${COZY_BONUSES.warmPastryTipCoins}`);
   }
 
   // Mark the first matching undelivered slot of this party's order
@@ -676,8 +808,30 @@ function serveCounterCustomer(
     bonusTags.push(`Order Board +${COZY_BONUSES.orderBoardTipCoins}`);
   }
 
-  const freeTable =
+  // Service Streak reward (3+ consecutive parties = +1, 6+ = +2; Bustling Rush = +1!)
+  state.serviceStreak += 1;
+  if (state.serviceStreak >= 6) {
+    tip += 2;
+    bonusTags.push(`Streak ×${state.serviceStreak} +2`);
+  } else if (state.serviceStreak >= 3) {
+    tip += 1;
+    bonusTags.push(`Streak ×${state.serviceStreak} +1`);
+  }
+  if (state.isRushHour && state.settings.difficulty === 'bustling') {
+    tip += 1;
+    bonusTags.push('Rush +1');
+  }
+
+  // Dine-in seating requires a Clean Serving Tray (zero soft-lock: if 0 trays left, politely serves Eco Take-Away!)
+  const candidateTable =
     customer.seatKind === 'table' ? findFreePicnicTable(state) : null;
+  const usedCleanTray = Boolean(candidateTable && state.cleanTrays > 0);
+  const freeTable = usedCleanTray ? candidateTable : null;
+  const outOfTraysFallback = Boolean(candidateTable && state.cleanTrays <= 0);
+
+  if (usedCleanTray) {
+    state.cleanTrays = Math.max(0, state.cleanTrays - 1);
+  }
   if (freeTable && hasUpgrade(state, 'umbrella_canopy')) {
     tip += 1;
     bonusTags.push('Shade +1');
@@ -690,6 +844,8 @@ function serveCounterCustomer(
   state.dailyHearts += heartsEarned;
   state.servedCount += 1;
   state.dailyServed += 1;
+
+  const medalToast = checkAndAwardDailyMedal(state);
 
   // Release counter slot and route the entire party around yard obstacles!
   customer.counterSlot = null;
@@ -735,14 +891,20 @@ function serveCounterCustomer(
   emitSound(state, 'coins');
 
   const bonusSuffix = bonusTags.length > 0 ? ` (${bonusTags.join(', ')})` : '';
-  state.statusHint =
-    customer.partyKind === 'family'
-      ? `Family Feast served to ${customer.partyLabel}! +${totalCoins} coins${bonusSuffix}`
-      : customer.partyKind === 'couple'
-        ? `Served ${customer.partyLabel}! +${totalCoins} coins${bonusSuffix}`
-        : isSoloCombo
-          ? `Crumb & Cup Combo for ${customer.name}! +${totalCoins} coins${bonusSuffix}`
-          : `Served ${ITEM_LABELS[itemKind]} to ${customer.name}! +${totalCoins} coins${bonusSuffix}`;
+  if (medalToast) {
+    state.statusHint = medalToast;
+  } else if (outOfTraysFallback) {
+    state.statusHint = `No clean trays left — served ${customer.partyLabel} Eco Take-Away (+${totalCoins}c). Wash dirty trays at the Sink!`;
+  } else {
+    state.statusHint =
+      customer.partyKind === 'family'
+        ? `Family Feast served to ${customer.partyLabel}! +${totalCoins} coins${bonusSuffix}`
+        : customer.partyKind === 'couple'
+          ? `Served ${customer.partyLabel}! +${totalCoins} coins${bonusSuffix}`
+          : isSoloCombo
+            ? `Crumb & Cup Combo for ${customer.name}! +${totalCoins} coins${bonusSuffix}`
+            : `Served ${ITEM_LABELS[itemKind]} to ${customer.name}! +${totalCoins} coins${bonusSuffix}`;
+  }
 
   const cx = customer.x;
   const cy = customer.y;
@@ -813,6 +975,29 @@ function handlePickupOrDrop(
     }
   }
 
+  // Pantry Basket refills are always allowed immediately on Grinder / Espresso Bar / Dough Bench (even while busy!)
+  if (
+    player.heldItem?.kind === 'supply_basket' &&
+    station.maxStock > 0 &&
+    (station.kind === 'grinder' ||
+      station.kind === 'espresso' ||
+      station.kind === 'dough_bench')
+  ) {
+    station.stock = station.maxStock;
+    player.heldItem = null;
+    station.actionPulse = 1;
+    emitSound(state, 'chime');
+    const stockName =
+      station.kind === 'grinder'
+        ? 'Coffee Beans'
+        : station.kind === 'espresso'
+          ? 'fresh Milk'
+          : 'Flour & Butter';
+    state.statusHint = `${player.name} refilled ${stockName} (${station.stock}/${station.maxStock})!`;
+    spawnParticle(state, 'sparkle', center.x, center.y - 14, 0, -22, 0.8, 7, PALETTE.gold);
+    return;
+  }
+
   if (isStationBusy(station)) {
     state.statusHint = `${station.label} is working...`;
     return;
@@ -832,7 +1017,31 @@ function handlePickupOrDrop(
   }
 
   switch (station.kind) {
+    case 'supply_crate': {
+      if (!player.heldItem) {
+        player.heldItem = { kind: 'supply_basket' };
+        station.actionPulse = 0.8;
+        emitSound(state, 'pickup');
+        state.statusHint = `${player.name} grabbed a Pantry Basket — bring it to Grinder, Espresso Bar, or Dough Bench to refill!`;
+      } else if (player.heldItem.kind === 'supply_basket') {
+        player.heldItem = null;
+        station.actionPulse = 0.6;
+        emitSound(state, 'drop');
+        state.statusHint = `${player.name} returned the Pantry Basket`;
+      }
+      return;
+    }
+
     case 'grinder': {
+      if (player.heldItem?.kind === 'supply_basket' && station.maxStock > 0) {
+        station.stock = station.maxStock;
+        player.heldItem = null;
+        station.actionPulse = 1;
+        emitSound(state, 'chime');
+        state.statusHint = `${player.name} refilled Coffee Beans (${station.stock}/${station.maxStock})!`;
+        spawnParticle(state, 'sparkle', center.x, center.y - 14, 0, -22, 0.8, 7, PALETTE.gold);
+        return;
+      }
       if (!player.heldItem && station.item) {
         player.heldItem = station.item;
         station.item = null;
@@ -842,6 +1051,11 @@ function handlePickupOrDrop(
         return;
       }
       if (!player.heldItem && !station.item) {
+        if (station.maxStock > 0 && station.stock <= 0) {
+          state.statusHint = 'Bean Hopper is empty! Grab a Pantry Basket at the Pantry Crate to refill.';
+          return;
+        }
+        if (station.maxStock > 0) station.stock -= 1;
         const grindDur = hasUpgrade(state, 'faster_grinder')
           ? PROCESS_TIMES.grindBeans * 0.6
           : PROCESS_TIMES.grindBeans;
@@ -854,6 +1068,15 @@ function handlePickupOrDrop(
     }
 
     case 'espresso': {
+      if (player.heldItem?.kind === 'supply_basket' && station.maxStock > 0) {
+        station.stock = station.maxStock;
+        player.heldItem = null;
+        station.actionPulse = 1;
+        emitSound(state, 'chime');
+        state.statusHint = `${player.name} refilled fresh Milk (${station.stock}/${station.maxStock})!`;
+        spawnParticle(state, 'sparkle', center.x, center.y - 14, 0, -22, 0.8, 7, PALETTE.gold);
+        return;
+      }
       // Combine steamed_milk + espresso_cup right on the machine
       if (player.heldItem && station.item) {
         const latte = tryCombineLatte(player.heldItem, station.item);
@@ -908,6 +1131,15 @@ function handlePickupOrDrop(
     }
 
     case 'dough_bench': {
+      if (player.heldItem?.kind === 'supply_basket' && station.maxStock > 0) {
+        station.stock = station.maxStock;
+        player.heldItem = null;
+        station.actionPulse = 1;
+        emitSound(state, 'chime');
+        state.statusHint = `${player.name} refilled Flour & Butter (${station.stock}/${station.maxStock})!`;
+        spawnParticle(state, 'sparkle', center.x, center.y - 14, 0, -22, 0.8, 7, PALETTE.gold);
+        return;
+      }
       // Pickup is strictly Pick Up / Place Down (Q = Croissants, F = Sourdough — ZERO guesswork!)
       if (!player.heldItem && station.item) {
         player.heldItem = station.item;
@@ -1024,11 +1256,17 @@ function handlePickupOrDrop(
     }
 
     case 'sink': {
-      if (player.heldItem?.kind === 'empty_cup') {
+      if (
+        player.heldItem?.kind === 'dirty_tray' ||
+        player.heldItem?.kind === 'empty_cup'
+      ) {
+        const wasTray = player.heldItem.kind === 'dirty_tray';
         player.heldItem = null;
         startStationProcess(station, PROCESS_TIMES.washCup, null, true);
         emitSound(state, 'wash');
-        state.statusHint = `${player.name} is washing a cup (2s)...`;
+        state.statusHint = wasTray
+          ? `${player.name} is washing a Dirty Tray (${PROCESS_TIMES.washCup}s)...`
+          : `${player.name} is washing a cup (${PROCESS_TIMES.washCup}s)...`;
         for (let i = 0; i < 4; i += 1) {
           spawnParticle(
             state,
@@ -1048,6 +1286,10 @@ function handlePickupOrDrop(
     }
 
     case 'compost': {
+      if (player.heldItem?.kind === 'dirty_tray') {
+        state.statusHint = 'Wooden trays belong in the Wash Sink, not Compost!';
+        return;
+      }
       if (player.heldItem) {
         const label = ITEM_LABELS[player.heldItem.kind];
         player.heldItem = null;
@@ -1132,6 +1374,29 @@ function handlePrimaryAction(
   const center = getStationCenter(station);
   player.interactBounce = 1;
 
+  // Pantry Basket refills are always allowed immediately on Grinder / Espresso Bar / Dough Bench (even while busy!)
+  if (
+    player.heldItem?.kind === 'supply_basket' &&
+    station.maxStock > 0 &&
+    (station.kind === 'grinder' ||
+      station.kind === 'espresso' ||
+      station.kind === 'dough_bench')
+  ) {
+    station.stock = station.maxStock;
+    player.heldItem = null;
+    station.actionPulse = 1;
+    emitSound(state, 'chime');
+    const stockName =
+      station.kind === 'grinder'
+        ? 'Coffee Beans'
+        : station.kind === 'espresso'
+          ? 'fresh Milk'
+          : 'Flour & Butter';
+    state.statusHint = `${player.name} refilled ${stockName} (${station.stock}/${station.maxStock})!`;
+    spawnParticle(state, 'sparkle', center.x, center.y - 14, 0, -22, 0.8, 7, PALETTE.gold);
+    return;
+  }
+
   if (isStationBusy(station)) {
     state.statusHint = `${station.label} is working...`;
     return;
@@ -1140,6 +1405,11 @@ function handlePrimaryAction(
   switch (station.kind) {
     case 'grinder': {
       if (!station.item) {
+        if (station.maxStock > 0 && station.stock <= 0) {
+          state.statusHint = 'Bean Hopper is empty! Grab a Pantry Basket at the Pantry Crate to refill.';
+          break;
+        }
+        if (station.maxStock > 0) station.stock -= 1;
         const grindDur = hasUpgrade(state, 'faster_grinder')
           ? PROCESS_TIMES.grindBeans * 0.6
           : PROCESS_TIMES.grindBeans;
@@ -1167,6 +1437,11 @@ function handlePrimaryAction(
     case 'dough_bench': {
       // Action 1 (Q / /) ALWAYS shapes Croissant Tray (x4 or x6) — 100% deterministic!
       if (!station.item) {
+        if (station.maxStock > 0 && station.stock <= 0) {
+          state.statusHint = 'Out of Flour & Butter! Grab a Pantry Basket at the Pantry Crate to refill.';
+          break;
+        }
+        if (station.maxStock > 0) station.stock -= 1;
         startStationProcess(
           station,
           PROCESS_TIMES.shapeCroissantTray,
@@ -1195,6 +1470,10 @@ function handlePrimaryAction(
     }
 
     case 'compost': {
+      if (player.heldItem?.kind === 'dirty_tray') {
+        state.statusHint = 'Wooden trays belong in the Wash Sink, not Compost!';
+        break;
+      }
       if (player.heldItem) {
         const label = ITEM_LABELS[player.heldItem.kind];
         player.heldItem = null;
@@ -1315,6 +1594,11 @@ function handleSecondaryAction(
           spawnParticle(state, 'sparkle', center.x, center.y - 16, 0, -24, 0.8, 8, PALETTE.gold);
           return;
         }
+        if (station.maxStock > 0 && station.stock <= 0) {
+          state.statusHint = 'Out of fresh Milk! Grab a Pantry Basket at the Pantry Crate to refill.';
+          return;
+        }
+        if (station.maxStock > 0) station.stock -= 1;
         station.item = null;
         startStationProcess(station, PROCESS_TIMES.steamMilk, 'latte_cup');
         emitSound(state, 'froth');
@@ -1324,6 +1608,11 @@ function handleSecondaryAction(
 
       // Case C: Player is holding an espresso_cup & machine brew deck is free -> steam straight into a Latte!
       if (player.heldItem?.kind === 'espresso_cup' && !station.item && !isStationBusy(station)) {
+        if (station.maxStock > 0 && station.stock <= 0) {
+          state.statusHint = 'Out of fresh Milk! Grab a Pantry Basket at the Pantry Crate to refill.';
+          return;
+        }
+        if (station.maxStock > 0) station.stock -= 1;
         player.heldItem = null;
         startStationProcess(station, PROCESS_TIMES.steamMilk, 'latte_cup');
         emitSound(state, 'froth');
@@ -1342,6 +1631,11 @@ function handleSecondaryAction(
           return;
         }
         if (!station.steamReady) {
+          if (station.maxStock > 0 && station.stock <= 0) {
+            state.statusHint = 'Out of fresh Milk! Grab a Pantry Basket at the Pantry Crate to refill.';
+            return;
+          }
+          if (station.maxStock > 0) station.stock -= 1;
           startSteamWand(station, PROCESS_TIMES.steamMilk);
           emitSound(state, 'froth');
           state.statusHint = `${player.name} is steaming milk on the side wand (${PROCESS_TIMES.steamMilk}s)...`;
@@ -1353,6 +1647,11 @@ function handleSecondaryAction(
     case 'dough_bench': {
       // Action 2 (F / .) ALWAYS kneads Sourdough Dough — 100% deterministic!
       if (!isStationBusy(station) && !station.item) {
+        if (station.maxStock > 0 && station.stock <= 0) {
+          state.statusHint = 'Out of Flour & Butter! Grab a Pantry Basket at the Pantry Crate to refill.';
+          break;
+        }
+        if (station.maxStock > 0) station.stock -= 1;
         startStationProcess(
           station,
           PROCESS_TIMES.kneadSourdough,
@@ -1441,19 +1740,41 @@ export function getPlayerPrompt(
   }
 
   switch (snapped.kind) {
+    case 'supply_crate': {
+      if (!held) {
+        actions.push({ slot: 'pickup', label: 'Take Pantry Basket', tone: 'primary' });
+        subtitle = 'Refills Beans, Milk & Flour';
+      } else if (held.kind === 'supply_basket') {
+        actions.push({ slot: 'pickup', label: 'Return Basket' });
+      }
+      break;
+    }
+
     case 'grinder': {
+      if (held?.kind === 'supply_basket') {
+        actions.push({ slot: 'pickup', label: 'Refill Coffee Beans', tone: 'cozy' });
+      }
       if (!isStationBusy(snapped)) {
         if (!held && snapped.item) {
           actions.push({ slot: 'pickup', label: 'Take Ground Coffee', tone: 'primary' });
         } else if (!held && !snapped.item) {
-          actions.push({ slot: 'action1', label: 'Grind Beans', tone: 'primary' });
+          if (snapped.maxStock > 0 && snapped.stock <= 0) {
+            subtitle = 'Empty — bring Pantry Basket';
+          } else {
+            actions.push({ slot: 'action1', label: 'Grind Beans', tone: 'primary' });
+            if (snapped.maxStock > 0) {
+              subtitle = `Beans: ${snapped.stock}/${snapped.maxStock}`;
+            }
+          }
         }
       }
       break;
     }
 
     case 'espresso': {
-      if (held?.kind === 'espresso_cup' && snapped.steamReady) {
+      if (held?.kind === 'supply_basket') {
+        actions.push({ slot: 'pickup', label: 'Refill Fresh Milk', tone: 'cozy' });
+      } else if (held?.kind === 'espresso_cup' && snapped.steamReady) {
         // Side steam wand can pour directly into a held espresso even while the main brew deck is busy
         actions.push({ slot: 'pickup', label: 'Pour Milk → Latte', tone: 'cozy' });
       } else if (!isStationBusy(snapped)) {
@@ -1462,7 +1783,11 @@ export function getPlayerPrompt(
         } else if (held?.kind === 'ground_coffee' && !snapped.item) {
           actions.push({ slot: 'pickup', label: 'Brew Espresso', tone: 'primary' });
         } else if (held?.kind === 'espresso_cup' && !snapped.item) {
-          actions.push({ slot: 'action2', label: 'Steam Milk → Latte', tone: 'cozy' });
+          if (snapped.maxStock > 0 && snapped.stock <= 0) {
+            subtitle = 'Out of Milk — bring Pantry Basket';
+          } else {
+            actions.push({ slot: 'action2', label: 'Steam Milk → Latte', tone: 'cozy' });
+          }
         } else if (!held && snapped.item) {
           actions.push({
             slot: 'pickup',
@@ -1470,7 +1795,11 @@ export function getPlayerPrompt(
             tone: 'primary',
           });
           if (snapped.item.kind === 'espresso_cup') {
-            actions.push({ slot: 'action2', label: 'Steam → Latte', tone: 'cozy' });
+            if (snapped.maxStock > 0 && snapped.stock <= 0 && !snapped.steamReady) {
+              subtitle = 'Out of Milk — bring Pantry Basket';
+            } else {
+              actions.push({ slot: 'action2', label: 'Steam → Latte', tone: 'cozy' });
+            }
           }
         }
       }
@@ -1485,12 +1814,24 @@ export function getPlayerPrompt(
         !actions.some((a) => a.slot === 'action2') &&
         !isSteamWandBusy(snapped)
       ) {
-        actions.push({ slot: 'action2', label: 'Steam Milk', tone: 'cozy' });
+        if (snapped.maxStock > 0 && snapped.stock <= 0) {
+          if (held?.kind !== 'supply_basket') {
+            subtitle = subtitle ?? 'Out of Milk — bring Pantry Basket';
+          }
+        } else {
+          actions.push({ slot: 'action2', label: 'Steam Milk', tone: 'cozy' });
+          if (!subtitle && snapped.maxStock > 0) {
+            subtitle = `Milk: ${snapped.stock}/${snapped.maxStock}`;
+          }
+        }
       }
       break;
     }
 
     case 'dough_bench': {
+      if (held?.kind === 'supply_basket') {
+        actions.push({ slot: 'pickup', label: 'Refill Flour & Butter', tone: 'cozy' });
+      }
       if (!isStationBusy(snapped)) {
         if (!held && snapped.item) {
           actions.push({
@@ -1499,10 +1840,17 @@ export function getPlayerPrompt(
             tone: 'primary',
           });
         } else if (!snapped.item) {
-          const batch = hasUpgrade(state, 'bigger_oven') ? 6 : CROISSANT_BATCH_SIZE;
-          actions.push({ slot: 'action1', label: `🥐 Croissants ×${batch}`, tone: 'primary' });
-          actions.push({ slot: 'action2', label: '🍞 Sourdough Loaf', tone: 'cozy' });
-          if (held) {
+          if (snapped.maxStock > 0 && snapped.stock <= 0) {
+            subtitle = 'Out of Flour — bring Pantry Basket';
+          } else {
+            const batch = hasUpgrade(state, 'bigger_oven') ? 6 : CROISSANT_BATCH_SIZE;
+            actions.push({ slot: 'action1', label: `🥐 Croissants ×${batch}`, tone: 'primary' });
+            actions.push({ slot: 'action2', label: '🍞 Sourdough Loaf', tone: 'cozy' });
+            if (snapped.maxStock > 0) {
+              subtitle = `Flour: ${snapped.stock}/${snapped.maxStock}`;
+            }
+          }
+          if (held && held.kind !== 'supply_basket') {
             actions.push({ slot: 'pickup', label: `Place ${ITEM_LABELS[held.kind]}` });
           }
         }
@@ -1580,17 +1928,21 @@ export function getPlayerPrompt(
 
     case 'sink': {
       if (!isStationBusy(snapped)) {
-        if (held?.kind === 'empty_cup') {
-          actions.push({ slot: 'pickup', label: 'Wash Cup (2s)', tone: 'primary' });
+        if (held?.kind === 'dirty_tray') {
+          actions.push({ slot: 'pickup', label: 'Wash Dirty Tray', tone: 'primary' });
+        } else if (held?.kind === 'empty_cup') {
+          actions.push({ slot: 'pickup', label: 'Wash Cup', tone: 'primary' });
         } else {
-          subtitle = 'Bring empty cups from tables';
+          subtitle = `Clean Trays: ${state.cleanTrays}/${state.maxTrays} · Clear tables to wash`;
         }
       }
       break;
     }
 
     case 'compost': {
-      if (held) {
+      if (held?.kind === 'dirty_tray') {
+        subtitle = 'Wash wooden trays at the Wash Sink!';
+      } else if (held) {
         actions.push({ slot: 'pickup', label: `Compost ${ITEM_LABELS[held.kind]}`, tone: 'cozy' });
       } else {
         subtitle = 'Drop unwanted items here';
@@ -1638,7 +1990,9 @@ export function getPlayerPrompt(
       if (tableGuest) {
         break;
       }
-      if (!held && snapped.item?.kind === 'empty_cup') {
+      if (!held && snapped.item?.kind === 'dirty_tray') {
+        actions.push({ slot: 'pickup', label: 'Clear Dirty Tray', tone: 'primary' });
+      } else if (!held && snapped.item?.kind === 'empty_cup') {
         actions.push({ slot: 'pickup', label: 'Clear Empty Cup', tone: 'primary' });
       } else if (!held && snapped.item) {
         actions.push({ slot: 'pickup', label: `Take ${ITEM_LABELS[snapped.item.kind]}` });
@@ -1716,10 +2070,16 @@ export function startNextDay(state: GameState): void {
   state.dailyCoins = 0;
   state.dailyHearts = 0;
   state.dailyServed = 0;
+  state.serviceStreak = 0;
+  state.dailyMedal = 'none';
+  state.isRushHour = false;
   state.customers = [];
   state.dogs = [];
   state.nextTicketNumber = 1;
   state.customerSpawnTimer = CUSTOMER_PACING.firstSpawnDelaySec;
+  if (hasUpgrade(state, 'busboy_helper')) {
+    state.busboy = createBusboy();
+  }
 
   for (const station of state.stations) {
     station.progress = 0;
@@ -1743,6 +2103,7 @@ export function startNextDay(state: GameState): void {
       ];
     }
   }
+  syncStationStockCapacities(state, true);
 
   const counter = state.stations.find((s) => s.id === 'counter');
   if (counter) counter.item = { kind: 'espresso_cup', warm: true };
@@ -1794,8 +2155,11 @@ function stepStationProcesses(state: GameState, dt: number): void {
       station.actionPulse = 1;
 
       if (wasWashing) {
+        if (state.cleanTrays < state.maxTrays) {
+          state.cleanTrays += 1;
+        }
         emitSound(state, 'chime');
-        state.statusHint = 'Cup washed sparkling clean!';
+        state.statusHint = `Sparkling clean! Clean Trays: ${state.cleanTrays}/${state.maxTrays}`;
         spawnParticle(state, 'sparkle', center.x, center.y - 14, 0, -22, 0.7, 7, PALETTE.water);
       } else if (output) {
         const isBaked = isPastryItem(output);
@@ -2141,13 +2505,15 @@ export function spawnCustomer(
 }
 
 function stepCustomersAndDogs(state: GameState, dt: number): void {
-  const wave = DAY_WAVES[getDayPeriod(state.dayTimeMinutes)];
-
   if (state.isOpen && !state.dayEnded) {
     state.customerSpawnTimer -= dt;
     if (state.customerSpawnTimer <= 0) {
       spawnCustomer(state);
-      state.customerSpawnTimer = wave.spawnIntervalSec;
+      state.customerSpawnTimer = getEffectiveSpawnInterval(
+        state.dayTimeMinutes,
+        state.dayNumber,
+        state.settings.difficulty,
+      );
     }
   }
 
@@ -2238,6 +2604,7 @@ function stepCustomersAndDogs(state: GameState, dt: number): void {
         c.counterSlot = null;
         c.politeDeparted = true;
         c.phase = 'leaving';
+        state.serviceStreak = 0;
         assignRouteToTarget(state, c, CUSTOMER_PACING.spawnX, CUSTOMER_PACING.spawnY);
         for (let idx = 0; idx < c.companions.length; idx += 1) {
           assignRouteToTarget(
@@ -2260,10 +2627,8 @@ function stepCustomersAndDogs(state: GameState, dt: number): void {
         const table = state.stations.find((s) => s.id === c.tableStationId);
         const seats = table ? getPicnicTableSeats(table) : null;
         if (table) {
-          const hadDrink = c.orderItems.some(
-            (e) => e.item === 'espresso_cup' || e.item === 'latte_cup',
-          );
-          table.item = hadDrink ? { kind: 'empty_cup' } : null;
+          // Dine-in parties always leave their wooden serving tray behind to be cleared & washed at the Sink!
+          table.item = { kind: 'dirty_tray' };
         }
         c.tableItems = [];
         c.tableStationId = null;
@@ -2381,6 +2746,144 @@ function stepCustomersAndDogs(state: GameState, dt: number): void {
   }
 }
 
+function findDirtyPicnicTable(state: GameState): StationState | null {
+  for (const s of state.stations) {
+    if (
+      s.kind !== 'picnic_table' ||
+      (s.item?.kind !== 'dirty_tray' && s.item?.kind !== 'empty_cup')
+    ) {
+      continue;
+    }
+    const occupied = state.customers.some(
+      (c) =>
+        c.tableStationId === s.id &&
+        (c.phase === 'enjoying' || c.phase === 'walking_to_table'),
+    );
+    if (!occupied) {
+      return s;
+    }
+  }
+  return null;
+}
+
+function stepBusboy(state: GameState, dt: number): void {
+  const b = state.busboy;
+  if (!b || state.dayEnded) return;
+
+  if (b.phase === 'idle') {
+    const dirtyTable = findDirtyPicnicTable(state);
+    if (dirtyTable) {
+      b.targetTableId = dirtyTable.id;
+      b.phase = 'walking_to_table';
+      const approachX = dirtyTable.x + dirtyTable.w * 0.5;
+      const approachY = dirtyTable.y - 26;
+      assignRouteToTarget(state, b, approachX, approachY);
+    }
+    return;
+  }
+
+  if (b.phase === 'walking_to_table') {
+    const table = state.stations.find((s) => s.id === b.targetTableId);
+    const tableOccupied = Boolean(
+      table &&
+        state.customers.some(
+          (c) =>
+            c.tableStationId === table.id &&
+            (c.phase === 'enjoying' || c.phase === 'walking_to_table'),
+        ),
+    );
+    if (
+      !table ||
+      tableOccupied ||
+      (table.item?.kind !== 'dirty_tray' && table.item?.kind !== 'empty_cup')
+    ) {
+      // A player already cleared it!
+      b.targetTableId = null;
+      b.phase = 'returning_home';
+      assignRouteToTarget(state, b, BUSBOY_HOME.x, BUSBOY_HOME.y);
+      return;
+    }
+    const arrived = followWaypointPath(b, BUSBOY_SPEED, dt);
+    if (arrived) {
+      b.heldItem = table.item;
+      table.item = null;
+      table.actionPulse = 0.7;
+      b.targetTableId = null;
+      b.phase = 'carrying_to_sink';
+      // Route around yard tables to the right open cart ramp, then smoothly step inside to the Wash Sink!
+      const rampPath = findYardPath(state, b.x, b.y, BUSBOY_HOME.x, BUSBOY_HOME.y);
+      rampPath.push({ x: BUSBOY_SINK_SPOT.x, y: BUSBOY_SINK_SPOT.y });
+      b.targetX = BUSBOY_SINK_SPOT.x;
+      b.targetY = BUSBOY_SINK_SPOT.y;
+      b.path = rampPath;
+      emitSound(state, 'pickup');
+    }
+    return;
+  }
+
+  if (b.phase === 'carrying_to_sink') {
+    const arrived = followWaypointPath(b, BUSBOY_SPEED, dt);
+    if (arrived) {
+      b.facingX = 0;
+      b.facingY = -1;
+      b.phase = 'washing';
+      b.washTimer = BUSBOY_WASH_SEC;
+      emitSound(state, 'wash');
+    }
+    return;
+  }
+
+  if (b.phase === 'washing') {
+    b.washTimer -= dt;
+    if (Math.floor((b.washTimer + dt) * 2) !== Math.floor(b.washTimer * 2)) {
+      spawnParticle(
+        state,
+        'droplet',
+        BUSBOY_SINK_SPOT.x,
+        BUSBOY_SINK_SPOT.y - 26,
+        8,
+        -28,
+        0.6,
+        5,
+        PALETTE.water,
+      );
+    }
+    if (b.washTimer <= 0) {
+      b.heldItem = null;
+      if (state.cleanTrays < state.maxTrays) {
+        state.cleanTrays += 1;
+      }
+      emitSound(state, 'chime');
+      spawnParticle(
+        state,
+        'sparkle',
+        BUSBOY_SINK_SPOT.x,
+        BUSBOY_SINK_SPOT.y - 28,
+        0,
+        -22,
+        0.75,
+        7,
+        PALETTE.water,
+      );
+      // Step back out to the right ramp, then check for more dirty tables
+      b.phase = 'returning_home';
+      b.targetX = BUSBOY_HOME.x;
+      b.targetY = BUSBOY_HOME.y;
+      b.path = [{ x: BUSBOY_HOME.x, y: BUSBOY_HOME.y }];
+    }
+    return;
+  }
+
+  if (b.phase === 'returning_home') {
+    const arrived = followWaypointPath(b, BUSBOY_SPEED, dt);
+    if (arrived) {
+      b.phase = 'idle';
+      b.facingX = -1;
+      b.facingY = 0;
+    }
+  }
+}
+
 function ensureExtraTableStation(state: GameState): void {
   if (state.stations.some((s) => s.id === EXTRA_PICNIC_TABLE_BLUEPRINT.id)) {
     return;
@@ -2422,6 +2925,8 @@ function ensureExtraTableStation(state: GameState): void {
     steamDuration: 0,
     steamReady: false,
     isWashing: false,
+    stock: 0,
+    maxStock: 0,
     actionPulse: 1,
     isActive: false,
   });
@@ -2614,6 +3119,16 @@ export function buyUpgrade(state: GameState, upgradeId: UpgradeId): boolean {
     ensureExtraTableStation(state);
     repathMovingParties(state);
   }
+  if (
+    upgradeId === 'faster_grinder' ||
+    upgradeId === 'bigger_oven' ||
+    upgradeId === 'extra_trays'
+  ) {
+    syncStationStockCapacities(state, false);
+  }
+  if (upgradeId === 'busboy_helper' && !state.busboy) {
+    state.busboy = createBusboy();
+  }
 
   emitSound(state, 'purchase');
   state.statusHint = `Unlocked ${def.name}!`;
@@ -2733,6 +3248,8 @@ export function createInitialState(
       saved?.settings.dayDurationSeconds ??
       DEFAULT_DAY_DURATION,
     muted: overrides?.muted ?? saved?.settings.muted ?? false,
+    difficulty:
+      overrides?.difficulty ?? saved?.settings.difficulty ?? 'cozy',
   };
 
   const startMinutes =
@@ -2760,6 +3277,8 @@ export function createInitialState(
     steamDuration: 0,
     steamReady: false,
     isWashing: false,
+    stock: 0,
+    maxStock: 0,
     actionPulse: 0,
     isActive: bp.defaultActive ?? false,
   }));
@@ -2830,6 +3349,12 @@ export function createInitialState(
     dailyCoins: 0,
     dailyHearts: 0,
     dailyServed: 0,
+    serviceStreak: 0,
+    dailyMedal: 'none',
+    cleanTrays: TRAY_CAPACITY.base,
+    maxTrays: TRAY_CAPACITY.base,
+    isRushHour: isRushHourTime(startMinutes),
+    busboy: null,
     isOpen: startMinutes < DAY_END_MINUTES,
     settings,
     purchasedUpgrades: saved ? Array.from(new Set(saved.purchasedUpgrades)) : [],
@@ -2852,6 +3377,10 @@ export function createInitialState(
   if (hasUpgrade(state, 'extra_table')) {
     ensureExtraTableStation(state);
   }
+  if (hasUpgrade(state, 'busboy_helper')) {
+    state.busboy = createBusboy();
+  }
+  syncStationStockCapacities(state, true);
   if (saved?.stationPositions) {
     for (const station of state.stations) {
       if (!MOVABLE_STATION_KINDS.has(station.kind)) continue;
@@ -2926,6 +3455,13 @@ export function setDayDuration(
 
 export function setMuted(state: GameState, muted: boolean): void {
   state.settings.muted = muted;
+}
+
+export function setDifficulty(
+  state: GameState,
+  difficulty: GameDifficulty,
+): void {
+  state.settings.difficulty = difficulty;
 }
 
 function stepPlayerMovement(
@@ -3008,6 +3544,16 @@ export function stepGame(
       state.statusHint = 'Golden hour (17:30)! The yard string lights glowed on!';
     }
 
+    const nowRush = isRushHourTime(state.dayTimeMinutes);
+    if (nowRush && !state.isRushHour) {
+      emitSound(state, 'chime');
+      state.statusHint =
+        state.dayTimeMinutes < 12 * 60
+          ? '⚡ Morning Coffee Rush (08:30–10:30)! Check your beans & trays!'
+          : '⚡ Afternoon Family Rush (15:30–17:30)! Couples & families arriving!';
+    }
+    state.isRushHour = nowRush;
+
     if (state.dayTimeMinutes >= DAY_END_MINUTES) {
       endDayNow(state);
     }
@@ -3074,8 +3620,9 @@ export function stepGame(
   // 3. Advance station crafting timers & pastry warmth
   stepStationProcesses(state, dt);
 
-  // 4. Advance zero-stress counter customers & dog companions
+  // 4. Advance zero-stress counter customers, dog companions, and optional Busboy Helper
   stepCustomersAndDogs(state, dt);
+  stepBusboy(state, dt);
 
   // 5. Ambient cozy particles (steam from espresso/wand/oven/warm cups/display, drifting leaves)
   if (currSecondBucket > prevSecondBucket) {

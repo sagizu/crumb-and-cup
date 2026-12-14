@@ -179,6 +179,7 @@ export class CrumbAndCupRenderer {
   private readonly activeCompanionIds = new Set<number>();
   private readonly dogRigs = new Map<number, DogRig>();
   private readonly activeDogIds = new Set<number>();
+  private busboyRig: CompanionRig | null = null;
   private readonly particleSlots: ParticleSlot[] = [];
   private readonly garlandBulbs: THREE.MeshStandardMaterial[] = [];
   private readonly treeCanopies: { group: THREE.Group; phase: number }[] = [];
@@ -1559,6 +1560,71 @@ export class CrumbAndCupRenderer {
           break;
         }
 
+        case 'supply_crate': {
+          // Warm slatted wooden Pantry Crate holding Coffee Bean Sack, Milk Carton & Flour Pouch!
+          const crateBase = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(sw * 0.92, 0.72, sd * 0.88)),
+            oakMat,
+          );
+          crateBase.position.y = 0.36;
+          crateBase.castShadow = true;
+          crateBase.receiveShadow = true;
+          root.add(crateBase);
+
+          const rim = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(sw * 0.98, 0.1, sd * 0.94)),
+            darkOakMat,
+          );
+          rim.position.y = 0.72;
+          rim.castShadow = true;
+          root.add(rim);
+
+          // Burlap Coffee Bean Sack
+          const beanSack = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.24, 0.28, 0.42, 12)),
+            ownMat(new THREE.MeshStandardMaterial({ color: '#A3774B', roughness: 0.92 })),
+          );
+          beanSack.position.set(-0.34, 0.92, -0.14);
+          beanSack.castShadow = true;
+          root.add(beanSack);
+
+          const beanTop = new THREE.Mesh(
+            ownGeom(new THREE.SphereGeometry(0.21, 10, 8)),
+            this.itemMaterials.beans,
+          );
+          beanTop.scale.set(1, 0.5, 1);
+          beanTop.position.set(-0.34, 1.12, -0.14);
+          root.add(beanTop);
+
+          // Cream Milk Carton with Sky-Blue Cap
+          const milkCarton = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(0.28, 0.48, 0.28)),
+            creamMat,
+          );
+          milkCarton.position.set(0.32, 0.96, -0.16);
+          milkCarton.castShadow = true;
+          root.add(milkCarton);
+
+          const milkCap = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(0.29, 0.1, 0.29)),
+            ownMat(new THREE.MeshStandardMaterial({ color: '#6AA8C2', roughness: 0.4 })),
+          );
+          milkCap.position.set(0.32, 1.22, -0.16);
+          root.add(milkCap);
+
+          // Flour Pouch in front
+          const flourBag = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(0.42, 0.34, 0.26)),
+            this.itemMaterials.flour,
+          );
+          flourBag.position.set(0.02, 0.89, 0.28);
+          flourBag.castShadow = true;
+          root.add(flourBag);
+
+          itemAnchor.position.set(0, 1.2, 0);
+          break;
+        }
+
         case 'open_sign': {
           const legGeom = ownGeom(new THREE.BoxGeometry(0.1, 1.25, 0.1));
           for (const lx of [-0.52, 0.52]) {
@@ -2482,6 +2548,82 @@ export class CrumbAndCupRenderer {
     this.companionRigs.delete(id);
   }
 
+  private createBusboyRig(): CompanionRig {
+    const root = new THREE.Group();
+    const bodyGroup = new THREE.Group();
+
+    const shirtMat = new THREE.MeshStandardMaterial({ color: '#FAF3E8', roughness: 0.78 });
+    const apronMat = new THREE.MeshStandardMaterial({ color: '#D9A75A', roughness: 0.72 });
+    const capMat = new THREE.MeshStandardMaterial({ color: '#4A755E', roughness: 0.76 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: '#F3CCA8', roughness: 0.65 });
+    const shoeMat = new THREE.MeshStandardMaterial({ color: '#4E3728', roughness: 0.85 });
+
+    for (const sx of [-0.15, 0.15]) {
+      const shoe = new THREE.Mesh(this.customerGeoms.shoe, shoeMat);
+      shoe.position.set(sx, 0.11, 0.03);
+      shoe.scale.set(1, 0.7, 1.25);
+      shoe.castShadow = true;
+      bodyGroup.add(shoe);
+    }
+
+    const torso = new THREE.Mesh(this.customerGeoms.torso, apronMat);
+    torso.position.y = 0.5;
+    torso.castShadow = true;
+    bodyGroup.add(torso);
+
+    for (const ax of [-0.34, 0.34]) {
+      const arm = new THREE.Mesh(this.customerGeoms.arm, shirtMat);
+      arm.position.set(ax, 0.56, 0.16);
+      arm.rotation.x = -0.32;
+      arm.rotation.z = ax < 0 ? 0.28 : -0.28;
+      arm.castShadow = true;
+      bodyGroup.add(arm);
+    }
+
+    const head = new THREE.Mesh(this.customerGeoms.head, skinMat);
+    head.position.y = 1.09;
+    head.castShadow = true;
+    bodyGroup.add(head);
+
+    const cap = new THREE.Mesh(this.customerGeoms.hair, capMat);
+    cap.position.set(0, 1.18, 0.02);
+    cap.scale.set(1.04, 0.72, 1.08);
+    cap.castShadow = true;
+    bodyGroup.add(cap);
+
+    for (const ex of [-0.12, 0.12]) {
+      const eye = new THREE.Mesh(this.customerGeoms.eye, this.itemMaterials.eye);
+      eye.position.set(ex, 1.11, 0.31);
+      bodyGroup.add(eye);
+    }
+
+    const heldAnchor = new THREE.Group();
+    heldAnchor.position.set(0, 0.68, 0.62);
+    heldAnchor.scale.setScalar(1.08);
+    bodyGroup.add(heldAnchor);
+
+    root.add(bodyGroup);
+    this.scene.add(root);
+
+    return {
+      root,
+      bodyGroup,
+      heldAnchor,
+      currentItemKey: null,
+      ownedMaterials: [shirtMat, apronMat, capMat, skinMat, shoeMat],
+    };
+  }
+
+  private removeBusboyRig(): void {
+    if (!this.busboyRig) return;
+    this.clearGroupGeometries(this.busboyRig.heldAnchor);
+    this.scene.remove(this.busboyRig.root);
+    for (const mat of this.busboyRig.ownedMaterials) {
+      mat.dispose();
+    }
+    this.busboyRig = null;
+  }
+
   private createDogRig(dog: DogState): DogRig {
     const root = new THREE.Group();
     const bodyGroup = new THREE.Group();
@@ -2612,6 +2754,68 @@ export class CrumbAndCupRenderer {
     }
 
     switch (kind) {
+      case 'dirty_tray': {
+        // Warm wooden serving tray with 2 empty ceramic cups & croissant crumbs!
+        const tray = new THREE.Mesh(
+          new THREE.BoxGeometry(0.76, 0.06, 0.54),
+          this.itemMaterials.trayWood,
+        );
+        tray.position.y = 0.03;
+        tray.castShadow = true;
+        group.add(tray);
+
+        for (const cx of [-0.18, 0.18]) {
+          const cup = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.14, 0.11, 0.19, 12),
+            this.itemMaterials.ceramic,
+          );
+          cup.position.set(cx, 0.15, -0.05);
+          cup.castShadow = true;
+          group.add(cup);
+        }
+
+        const plate = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.16, 0.13, 0.04, 12),
+          this.itemMaterials.ceramic,
+        );
+        plate.position.set(0, 0.08, 0.14);
+        group.add(plate);
+        break;
+      }
+
+      case 'supply_basket': {
+        // Cozy woven pantry basket with roasted beans, milk & flour!
+        const basket = new THREE.Mesh(
+          new THREE.BoxGeometry(0.68, 0.24, 0.48),
+          this.itemMaterials.trayWood,
+        );
+        basket.position.y = 0.12;
+        basket.castShadow = true;
+        group.add(basket);
+
+        const beans = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.12, 0.13, 0.22, 10),
+          this.itemMaterials.beans,
+        );
+        beans.position.set(-0.18, 0.28, 0);
+        group.add(beans);
+
+        const milk = new THREE.Mesh(
+          new THREE.BoxGeometry(0.16, 0.28, 0.16),
+          this.itemMaterials.ceramic,
+        );
+        milk.position.set(0.02, 0.3, -0.04);
+        group.add(milk);
+
+        const flour = new THREE.Mesh(
+          new THREE.BoxGeometry(0.18, 0.2, 0.18),
+          this.itemMaterials.flour,
+        );
+        flour.position.set(0.2, 0.26, 0.04);
+        group.add(flour);
+        break;
+      }
+
       case 'ground_coffee': {
         const cup = new THREE.Mesh(
           new THREE.CylinderGeometry(0.24, 0.18, 0.14, 12),
@@ -3152,6 +3356,33 @@ export class CrumbAndCupRenderer {
       }
     }
 
+    // 4.2 Sync Optional Autonomous 3D Busboy Helper ("Nadav")
+    if (state.busboy) {
+      if (!this.busboyRig) {
+        this.busboyRig = this.createBusboyRig();
+      }
+      const b = state.busboy;
+      const onDeck =
+        b.x >= CART_BOUNDS.x - 10 &&
+        b.x <= CART_BOUNDS.x + CART_BOUNDS.w + 10 &&
+        b.y >= CART_BOUNDS.y - 10 &&
+        b.y <= CART_BOUNDS.y + CART_BOUNDS.h + 10;
+      const isMoving =
+        b.phase === 'walking_to_table' ||
+        b.phase === 'carrying_to_sink' ||
+        b.phase === 'returning_home';
+      this.busboyRig.root.position.set(toX(b.x), onDeck ? 0.22 : 0, toZ(b.y));
+      this.busboyRig.bodyGroup.rotation.y = Math.atan2(b.facingX, b.facingY);
+      this.busboyRig.bodyGroup.position.y = isMoving
+        ? Math.abs(Math.sin(b.walkCycle)) * 0.13
+        : b.phase === 'washing'
+          ? Math.abs(Math.sin(t * 9)) * 0.07
+          : 0;
+      this.syncItemMesh(this.busboyRig, b.heldItem);
+    } else if (this.busboyRig) {
+      this.removeBusboyRig();
+    }
+
     // 4.5 Sync Purchased 3D Yard Decor Props
     this.activePropIds.clear();
     for (const prop of state.yardProps) {
@@ -3256,6 +3487,7 @@ export class CrumbAndCupRenderer {
     for (const id of [...this.dogRigs.keys()]) {
       this.removeDogRig(id);
     }
+    this.removeBusboyRig();
     for (const id of [...this.propRigs.keys()]) {
       this.removePropRig(id);
     }

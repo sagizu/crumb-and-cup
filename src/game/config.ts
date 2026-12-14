@@ -1,6 +1,8 @@
 import type {
   DayDurationSeconds,
+  DayMedal,
   DayPeriod,
+  GameDifficulty,
   ItemKind,
   MenuItemKind,
   StationKind,
@@ -49,25 +51,40 @@ export const DOG_PET_RANGE = 68;
  * - Polite Departure: After 75s waiting unserved, guests smile politely & free the counter slot.
  */
 export const PROCESS_TIMES = {
-  grindBeans: 1.5,
-  brewEspresso: 3.0,
-  steamMilk: 2.5,
-  shapeCroissantTray: 2.0,
-  kneadSourdough: 2.2,
+  grindBeans: 1.6,
+  brewEspresso: 3.1,
+  steamMilk: 2.6,
+  shapeCroissantTray: 2.1,
+  kneadSourdough: 2.3,
   bakeCroissants: 10.0,
   bakeSourdough: 12.0,
-  washCup: 2.0,
+  washCup: 2.2,
+} as const;
+
+export const STATION_STOCK_CAPS = {
+  grinderBase: 6,
+  grinderUpgraded: 10,
+  espressoMilkBase: 5,
+  espressoMilkUpgraded: 9,
+  doughFlourBase: 6,
+  doughFlourUpgraded: 10,
+} as const;
+
+export const TRAY_CAPACITY = {
+  base: 4,
+  upgraded: 7,
 } as const;
 
 export const CROISSANT_BATCH_SIZE = 4;
 export const DISPLAY_CASE_CAPACITY = 8;
 export const WARM_PASTRY_DURATION = 45; // seconds fresh from the oven
 
+/** Rebalanced realistic economy (~180–260 coins on a great Day 1, scaling up on busy multi-party days!) */
 export const MENU_PRICES: Record<MenuItemKind, number> = {
-  espresso_cup: 12,
-  latte_cup: 16,
-  croissant: 14,
-  sourdough_loaf: 24,
+  espresso_cup: 7,
+  latte_cup: 10,
+  croissant: 8,
+  sourdough_loaf: 14,
 };
 
 const DAILY_SPECIAL_ROTATION: readonly MenuItemKind[] = [
@@ -84,23 +101,67 @@ export function getDailySpecialForDay(dayNumber: number): MenuItemKind {
 
 export const COZY_BONUSES = {
   /** Served within this window earns swift service tip + 1 Cozy Heart */
-  swiftServiceWindowSec: 38,
-  swiftTipCoins: 3,
-  warmPastryTipCoins: 4,
-  dailySpecialCoins: 3,
-  comboTipCoins: 5,
+  swiftServiceWindowSec: 34,
+  swiftTipCoins: 2,
+  warmPastryTipCoins: 2,
+  dailySpecialCoins: 2,
+  comboTipCoins: 3,
   comboBonusHearts: 2,
-  coupleTipCoins: 4,
+  coupleTipCoins: 3,
   coupleBonusHearts: 1,
-  familyTipCoins: 8,
-  familyBonusHearts: 3,
+  familyTipCoins: 6,
+  familyBonusHearts: 2,
   orderBoardTipCoins: 1,
-  /** Generous base patience window before a solo guest politely waves goodbye (scales +20s per extra party item!) */
-  politeLeaveSec: 75,
-  extraItemPatienceSec: 20,
-  /** Customer enjoy time at a picnic table (~30s so the yard stays warmly bustling with seated guests!) */
-  tableEnjoyDurationSec: 30,
+  /** Generous base patience window before a solo guest politely waves goodbye (scales +18s per extra party item!) */
+  politeLeaveSec: 70,
+  extraItemPatienceSec: 18,
+  /** Customer enjoy time at a picnic table (~28s so tables stay lively & dirty trays build steady flow) */
+  tableEnjoyDurationSec: 28,
 } as const;
+
+export interface DailyGoalTargets {
+  bronze: number;
+  silver: number;
+  gold: number;
+  rewards: Record<Exclude<DayMedal, 'none'>, number>;
+}
+
+export function getDailyGoalTargets(
+  dayNumber: number,
+  difficulty: GameDifficulty,
+): DailyGoalTargets {
+  const dayBump = Math.min(8, Math.max(0, dayNumber - 1) * 2);
+  const diffBump = difficulty === 'bustling' ? 3 : 0;
+  return {
+    bronze: 8 + dayBump + diffBump,
+    silver: 13 + dayBump + diffBump,
+    gold: 18 + dayBump + diffBump,
+    rewards: {
+      bronze: 15,
+      silver: 30,
+      gold: 55,
+    },
+  };
+}
+
+/** Morning Coffee Rush (08:30–10:30) and Afternoon Family Rush (15:30–17:30) */
+export function isRushHourTime(dayTimeMinutes: number): boolean {
+  const inMorningRush = dayTimeMinutes >= 8 * 60 + 30 && dayTimeMinutes < 10 * 60 + 30;
+  const inAfternoonRush = dayTimeMinutes >= 15 * 60 + 30 && dayTimeMinutes < 17 * 60 + 30;
+  return inMorningRush || inAfternoonRush;
+}
+
+export function getEffectiveSpawnInterval(
+  dayTimeMinutes: number,
+  dayNumber: number,
+  difficulty: GameDifficulty,
+): number {
+  const base = DAY_WAVES[getDayPeriod(dayTimeMinutes)].spawnIntervalSec;
+  const dayScale = Math.max(0.72, 1 - Math.max(0, dayNumber - 1) * 0.05);
+  const rushScale = isRushHourTime(dayTimeMinutes) ? 0.72 : 1.0;
+  const diffScale = difficulty === 'bustling' ? 0.78 : 1.0;
+  return Math.max(4.4, base * dayScale * rushScale * diffScale);
+}
 
 export interface DayWaveConfig {
   period: DayPeriod;
@@ -398,6 +459,17 @@ export const INITIAL_STATIONS: readonly StationBlueprint[] = [
     defaultActive: false,
   },
 
+  // Wooden Pantry / Supply Crate right beside the cart's left entrance (beans, milk & flour restock!)
+  {
+    id: 'supply_crate',
+    kind: 'supply_crate',
+    label: 'Pantry Crate',
+    x: 212,
+    y: 168,
+    w: 64,
+    h: 64,
+    solid: true,
+  },
   // 3 Wooden Picnic Tables in the sunny yard
   {
     id: 'table_1',
@@ -450,10 +522,12 @@ export const ITEM_LABELS: Record<ItemKind, string> = {
   croissant_tray_raw: 'Croissant Tray (Raw)',
   croissant_tray_baked: 'Warm Croissant Tray',
   sourdough_dough: 'Sourdough Dough',
+  supply_basket: 'Pantry Basket',
   espresso_cup: 'Espresso',
   latte_cup: 'Latte',
   croissant: 'Croissant',
   sourdough_loaf: 'Sourdough Loaf',
+  dirty_tray: 'Dirty Tray',
   empty_cup: 'Empty Cup',
 };
 
@@ -490,48 +564,16 @@ export const UPGRADE_CATALOG: readonly UpgradeDefinition[] = [
     id: 'order_board',
     name: 'Digital Order Board',
     icon: '📟',
-    price: 50,
+    price: 140,
     description:
       'Mounts an Overcooked-style live Order Ticket Rail & 3D cart screen highlighting held matches (+1 coin per order).',
     category: 'equipment',
   },
   {
-    id: 'faster_grinder',
-    name: 'Precision Burr Grinder',
-    icon: '⚙️',
-    price: 45,
-    description: 'Grinds beans 40% faster (0.9s) and speeds up Espresso extraction (2.4s).',
-    category: 'equipment',
-  },
-  {
-    id: 'bigger_oven',
-    name: 'Artisan Double-Stone Oven',
-    icon: '🔥',
-    price: 65,
-    description: 'Bakes faster, yields 6 Croissants per tray, and expands Pastry Display to 12.',
-    category: 'equipment',
-  },
-  {
-    id: 'extra_table',
-    name: '4th Wooden Picnic Table',
-    icon: '🪑',
-    price: 75,
-    description: 'Adds a 4th oak picnic table to the yard — freely movable in Decor Mode!',
-    category: 'yard',
-  },
-  {
-    id: 'umbrella_canopy',
-    name: 'Cream Linen Umbrellas',
-    icon: '⛱️',
-    price: 55,
-    description: 'Adds cozy shaded umbrellas to every picnic table (+1 bonus coin per seated guest).',
-    category: 'yard',
-  },
-  {
     id: 'lush_planters',
     name: 'Botanical Herb Corner',
     icon: '🌿',
-    price: 40,
+    price: 150,
     description: 'Adds blooming garden greenery and doubles daily Cozy Hearts from watering herbs.',
     category: 'yard',
   },
@@ -539,8 +581,58 @@ export const UPGRADE_CATALOG: readonly UpgradeDefinition[] = [
     id: 'deluxe_dog_station',
     name: 'Cozy Pup Treat Corner',
     icon: '🐾',
-    price: 35,
+    price: 160,
     description: 'Adds a dog cushion & treat jar by the water bowl (+2 Cozy Hearts from happy pups).',
+    category: 'yard',
+  },
+  {
+    id: 'faster_grinder',
+    name: 'Precision Burr Grinder',
+    icon: '⚙️',
+    price: 190,
+    description:
+      'Grinds 40% faster, speeds Espresso brew, and expands Coffee Bean & Milk hoppers.',
+    category: 'equipment',
+  },
+  {
+    id: 'umbrella_canopy',
+    name: 'Cream Linen Umbrellas',
+    icon: '⛱️',
+    price: 220,
+    description: 'Adds cozy shaded umbrellas to every picnic table (+1 bonus coin per seated party).',
+    category: 'yard',
+  },
+  {
+    id: 'extra_trays',
+    name: 'Extra Oak Trays Set',
+    icon: '🍽️',
+    price: 240,
+    description: 'Expands your clean dine-in serving tray stack from 4 to 7 for busy Rush Hours!',
+    category: 'equipment',
+  },
+  {
+    id: 'bigger_oven',
+    name: 'Artisan Double-Stone Oven',
+    icon: '🔥',
+    price: 320,
+    description: 'Bakes faster, yields 6 Croissants per tray, expands Display to 12 & bigger flour bin.',
+    category: 'equipment',
+  },
+  {
+    id: 'extra_table',
+    name: '4th Wooden Picnic Table',
+    icon: '🪑',
+    price: 360,
+    description: 'Adds a 4th oak picnic table to the yard — freely movable in Decor Mode!',
+    category: 'yard',
+  },
+  {
+    id: 'busboy_helper',
+    name: 'Hire Busboy Helper (Nadav)',
+    icon: '🧹',
+    price: 480,
+    description:
+      'Hires a cheerful yard helper who clears dirty trays from picnic tables and washes them at the Sink for you!',
     category: 'yard',
   },
 ] as const;
@@ -560,7 +652,7 @@ export const YARD_PROP_CATALOG: readonly YardPropDefinition[] = [
     kind: 'olive_pot',
     name: 'Terracotta Olive Tree',
     icon: '🪴',
-    price: 20,
+    price: 55,
     w: 56,
     h: 56,
     description: 'A sunlit miniature olive tree in a warm terracotta planter.',
@@ -569,7 +661,7 @@ export const YARD_PROP_CATALOG: readonly YardPropDefinition[] = [
     kind: 'flower_barrel',
     name: 'Wildflower Oak Barrel',
     icon: '🌼',
-    price: 25,
+    price: 65,
     w: 62,
     h: 62,
     description: 'Rustic oak half-barrel overflowing with cozy seasonal blooms.',
@@ -578,7 +670,7 @@ export const YARD_PROP_CATALOG: readonly YardPropDefinition[] = [
     kind: 'garden_bench',
     name: 'Oak Garden Bench',
     icon: '🪵',
-    price: 30,
+    price: 80,
     w: 112,
     h: 52,
     description: 'A warm slatted wooden bench for guests waiting in the shade.',
@@ -587,7 +679,7 @@ export const YARD_PROP_CATALOG: readonly YardPropDefinition[] = [
     kind: 'lantern_post',
     name: 'Warm Lantern Post',
     icon: '🏮',
-    price: 35,
+    price: 95,
     w: 44,
     h: 44,
     description: 'Timber garden lantern that glows warmly at 17:30 golden hour!',

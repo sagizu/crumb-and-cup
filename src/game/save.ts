@@ -25,6 +25,7 @@ function sanitizeSettings(raw: Partial<GameSettings> | undefined): GameSettings 
     dayDurationSeconds:
       dur === 480 || dur === 600 || dur === 720 ? dur : DEFAULT_DAY_DURATION,
     muted: Boolean(raw?.muted),
+    difficulty: raw?.difficulty === 'bustling' ? 'bustling' : 'cozy',
   };
 }
 
