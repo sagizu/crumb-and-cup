@@ -35,22 +35,27 @@ function estimateCardHeight(prompt: PlayerStationPrompt): number {
 
 interface StationPromptsProps {
   prompts: readonly ProjectedPrompt[];
+  orderBoardActive?: boolean;
 }
 
-export function StationPrompts({ prompts }: StationPromptsProps) {
+export function StationPrompts({
+  prompts,
+  orderBoardActive = false,
+}: StationPromptsProps) {
   if (prompts.length === 0) return null;
 
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
   const cardHalfW = 104;
-  const topHudFloor = 56;
 
-  // Compute clamped screen coordinates first, accounting for card height so top edge never enters the top HUD
+  // Compute clamped screen coordinates first, accounting for card height so top edge never enters the top HUD or Order Board
+  const computeMinTop = (x: number, estH: number) =>
+    (orderBoardActive && x < 740 ? 186 : 56) + estH;
+
   const positioned = prompts.map(({ prompt, screenX, screenY }) => {
     const estH = estimateCardHeight(prompt);
-    const minTop = topHudFloor + estH;
     const x = Math.max(cardHalfW + 8, Math.min(vw - cardHalfW - 8, screenX));
-    const y = Math.max(minTop, Math.min(vh - 46, screenY - 14));
+    const y = Math.max(computeMinTop(x, estH), Math.min(vh - 46, screenY - 14));
     return { prompt, x, y, estH };
   });
 
@@ -74,6 +79,9 @@ export function StationPrompts({ prompts }: StationPromptsProps) {
         b.x = Math.max(cardHalfW + 8, midX - halfSep);
         a.x = Math.min(vw - cardHalfW - 8, b.x + minSepX);
       }
+      // Re-clamp Y in case horizontal push moved a card underneath the Order Ticket Rail
+      a.y = Math.max(computeMinTop(a.x, a.estH), a.y);
+      b.y = Math.max(computeMinTop(b.x, b.estH), b.y);
     }
   }
 

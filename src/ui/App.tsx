@@ -19,6 +19,7 @@ import {
   drainPendingSounds,
   endDayNow,
   findDecorTargetAt,
+  getActiveOrderTickets,
   getPlayerPrompt,
   moveYardItem,
   selectDecorItem,
@@ -27,6 +28,7 @@ import {
   setMuted,
   startNextDay,
   stepGame,
+  type OrderTicketSnapshot,
 } from '../game/engine';
 import { InputManager } from '../game/input';
 import { CrumbAndCupRenderer } from '../game/renderer';
@@ -34,10 +36,12 @@ import { clearSavedGame, loadSavedGame, persistSavedGame } from '../game/save';
 import type {
   DayDurationSeconds,
   GameState,
+  ItemKind,
   MenuItemKind,
   UpgradeId,
   YardPropKind,
 } from '../game/types';
+import { OrderTicketRail } from './OrderTicketRail';
 import { StationPrompts, type ProjectedPrompt } from './StationPrompts';
 import './App.css';
 
@@ -119,6 +123,11 @@ export function App() {
   const [endDayTab, setEndDayTab] = useState<EndDayTab>('summary');
   const [confirmReset, setConfirmReset] = useState(false);
   const [projectedPrompts, setProjectedPrompts] = useState<ProjectedPrompt[]>([]);
+  const [orderTickets, setOrderTickets] = useState<OrderTicketSnapshot[]>([]);
+  const [heldKinds, setHeldKinds] = useState<[ItemKind | null, ItemKind | null]>([
+    null,
+    null,
+  ]);
   const [dayDuration, setDayDurationState] = useState<DayDurationSeconds>(
     stateRef.current.settings.dayDurationSeconds,
   );
@@ -191,6 +200,7 @@ export function App() {
     let hudTimer = 0;
     let wasDayEnded = stateRef.current.dayEnded;
     let lastPromptSig = '';
+    let lastTicketSig = '';
     const initialHint = stateRef.current.statusHint;
 
     const frame = (now: number) => {
@@ -234,6 +244,33 @@ export function App() {
         if (promptSig !== lastPromptSig) {
           lastPromptSig = promptSig;
           setProjectedPrompts(nextPrompts);
+        }
+
+        // Update Digital Order Board tickets & live held-item matching when unlocked
+        const hasBoard = state.purchasedUpgrades.includes('order_board');
+        if (!hasBoard) {
+          if (lastTicketSig !== '0') {
+            lastTicketSig = '0';
+            setOrderTickets([]);
+            setHeldKinds([null, null]);
+          }
+        } else {
+          const nextTickets = getActiveOrderTickets(state);
+          const p1Held = state.players[0].heldItem?.kind ?? null;
+          const p2Held = state.players[1].heldItem?.kind ?? null;
+          const ticketSig = `1|${p1Held ?? ''}|${p2Held ?? ''}|${nextTickets
+            .map(
+              (tk) =>
+                `${tk.ticketNumber}:${Math.round(tk.patienceRatio * 20)}:${tk.items
+                  .map((it) => `${it.item}${it.done ? 1 : 0}`)
+                  .join(',')}`,
+            )
+            .join(';')}`;
+          if (ticketSig !== lastTicketSig) {
+            lastTicketSig = ticketSig;
+            setOrderTickets(nextTickets);
+            setHeldKinds([p1Held, p2Held]);
+          }
         }
 
         const visibleHint =
@@ -450,8 +487,23 @@ export function App() {
 
       {/* Live 3D-Projected Player-Aware Contextual Action Prompts */}
       {modal === 'none' && !hud.dayEnded && !hud.decorMode && (
-        <StationPrompts prompts={projectedPrompts} />
+        <StationPrompts
+          prompts={projectedPrompts}
+          orderBoardActive={hud.purchasedUpgrades.includes('order_board')}
+        />
       )}
+
+      {/* Overcooked-Style Digital Order Ticket Rail (unlocked via Shop upgrade `order_board`) */}
+      {modal === 'none' &&
+        !hud.dayEnded &&
+        !hud.decorMode &&
+        hud.purchasedUpgrades.includes('order_board') && (
+          <OrderTicketRail
+            tickets={orderTickets}
+            p1Held={heldKinds[0]}
+            p2Held={heldKinds[1]}
+          />
+        )}
 
       {/* Compact, Airy Top HUD */}
       <header className="hud-top">

@@ -9,11 +9,12 @@ import {
 } from './config';
 import {
   createAwningTexture,
-  createComboBubbleTexture,
   createGaugeDialTexture,
   createGrassTexture,
   createGravelTexture,
+  createOrderBoardScreenTexture,
   createOrderBubbleTexture,
+  createPartyOrderBubbleTexture,
   createPoliteByeBubbleTexture,
   createProgressRingTexture,
   createSignTexture,
@@ -28,6 +29,9 @@ import type {
   HeldItem,
   ItemKind,
   MenuItemKind,
+  OrderEntry,
+  PartyCompanion,
+  PartyKind,
   PlayerState,
   StationState,
   Vec2,
@@ -53,6 +57,8 @@ interface StationRig {
   root: THREE.Group;
   itemAnchor: THREE.Group;
   displayAnchor?: THREE.Group;
+  tableSpreadAnchor?: THREE.Group;
+  currentTableSpreadKey?: string;
   highlightMesh: THREE.Mesh;
   highlightMat: THREE.MeshBasicMaterial;
   progressSprite?: THREE.Sprite;
@@ -101,6 +107,14 @@ interface CustomerRig {
   bubbleSprite: THREE.Sprite;
   bubbleMat: THREE.SpriteMaterial;
   currentBubbleKey: string | null;
+  currentItemKey: string | null;
+  ownedMaterials: THREE.Material[];
+}
+
+interface CompanionRig {
+  root: THREE.Group;
+  bodyGroup: THREE.Group;
+  heldAnchor: THREE.Group;
   currentItemKey: string | null;
   ownedMaterials: THREE.Material[];
 }
@@ -158,11 +172,14 @@ export class CrumbAndCupRenderer {
 
   private readonly stationRigs = new Map<string, StationRig>();
   private readonly activeStationIds = new Set<string>();
+  private readonly seatedPartyByTable = new Map<string, CustomerState>();
   private readonly propRigs = new Map<string, PropRig>();
   private readonly activePropIds = new Set<string>();
   private readonly playerRigs: PlayerRig[] = [];
   private readonly customerRigs = new Map<number, CustomerRig>();
   private readonly activeCustomerIds = new Set<number>();
+  private readonly companionRigs = new Map<number, CompanionRig>();
+  private readonly activeCompanionIds = new Set<number>();
   private readonly dogRigs = new Map<number, DogRig>();
   private readonly activeDogIds = new Set<number>();
   private readonly particleSlots: ParticleSlot[] = [];
@@ -191,11 +208,12 @@ export class CrumbAndCupRenderer {
   };
 
   private ovenLight: THREE.PointLight | null = null;
+  private orderBoardGroup: THREE.Group | null = null;
   private openSignTexOpen: THREE.CanvasTexture;
   private openSignTexClosed: THREE.CanvasTexture;
   private gaugeDialTex: THREE.CanvasTexture;
   private politeByeTex: THREE.CanvasTexture;
-  private readonly comboBubbleCache = new Map<string, THREE.CanvasTexture>();
+  private readonly partyBubbleCache = new Map<string, THREE.CanvasTexture>();
   private readonly orderBubbleTextures: Record<MenuItemKind | 'happy', THREE.CanvasTexture>;
   private readonly projectVec = new THREE.Vector3();
   private readonly projectScreenOut: Vec2 = { x: 0, y: 0 };
@@ -743,6 +761,35 @@ export class CrumbAndCupRenderer {
     signFace.position.set(cx, 3.68, backZ + 0.15);
     cartGroup.add(signFace);
 
+    // Unlockable 3D Digital Order Board Screen mounted beside the cart awning beam (`order_board` upgrade!)
+    const orderBoardGroup = new THREE.Group();
+    const boardScreenTex = this.trackTex(createOrderBoardScreenTexture());
+    const boardHousing = new THREE.Mesh(
+      this.trackGeom(new THREE.BoxGeometry(1.75, 1.08, 0.14)),
+      this.trackMat(new THREE.MeshStandardMaterial({ color: '#3B2A22', roughness: 0.6 })),
+    );
+    boardHousing.position.set(cx + 4.35, 3.56, backZ + 0.12);
+    boardHousing.castShadow = true;
+    orderBoardGroup.add(boardHousing);
+
+    const boardFace = new THREE.Mesh(
+      this.trackGeom(new THREE.PlaneGeometry(1.56, 0.9)),
+      this.trackMat(
+        new THREE.MeshStandardMaterial({
+          map: boardScreenTex,
+          emissive: '#F5C96B',
+          emissiveMap: boardScreenTex,
+          emissiveIntensity: 0.35,
+          roughness: 0.35,
+        }),
+      ),
+    );
+    boardFace.position.set(cx + 4.35, 3.56, backZ + 0.2);
+    orderBoardGroup.add(boardFace);
+    orderBoardGroup.visible = false;
+    cartGroup.add(orderBoardGroup);
+    this.orderBoardGroup = orderBoardGroup;
+
     const wheelGeom = this.trackGeom(new THREE.CylinderGeometry(0.45, 0.45, 0.16, 18));
     wheelGeom.rotateZ(Math.PI * 0.5);
     for (const wx of [cx - cw * 0.5 - 0.34, cx + cw * 0.5 + 0.34]) {
@@ -1032,6 +1079,7 @@ export class CrumbAndCupRenderer {
     itemAnchor.position.set(0, 1.15, 0);
 
     let displayAnchor: THREE.Group | undefined;
+    let tableSpreadAnchor: THREE.Group | undefined;
     let flowersGroup: THREE.Group | undefined;
     let waterDisc: THREE.Mesh | undefined;
     let waterRipple: THREE.Mesh | undefined;
@@ -1600,6 +1648,10 @@ export class CrumbAndCupRenderer {
           umbrellaGroup.visible = false;
           root.add(umbrellaGroup);
 
+          tableSpreadAnchor = new THREE.Group();
+          tableSpreadAnchor.position.set(0, 0.99, 0);
+          root.add(tableSpreadAnchor);
+
           itemAnchor.position.set(0, 1.0, 0);
           break;
         }
@@ -1824,6 +1876,8 @@ export class CrumbAndCupRenderer {
         root,
         itemAnchor,
         displayAnchor,
+        tableSpreadAnchor,
+        currentTableSpreadKey: '',
         highlightMesh,
         highlightMat,
         progressSprite,
@@ -1859,6 +1913,9 @@ export class CrumbAndCupRenderer {
     this.syncItemMesh(rig, null);
     if (rig.displayAnchor) {
       this.clearGroupGeometries(rig.displayAnchor);
+    }
+    if (rig.tableSpreadAnchor) {
+      this.clearGroupGeometries(rig.tableSpreadAnchor);
     }
     this.scene.remove(rig.root);
     for (const g of rig.ownedGeometries) g.dispose();
@@ -2085,18 +2142,39 @@ export class CrumbAndCupRenderer {
     return this.projectScreenOut;
   }
 
-  private getComboBubbleTexture(
-    first: MenuItemKind,
-    second: MenuItemKind,
-    firstDone: boolean,
-    secondDone: boolean,
+  private getPartyBubbleTexture(
+    partyKind: PartyKind,
+    items: readonly OrderEntry[],
   ): THREE.CanvasTexture {
-    const key = `${first}:${second}:${firstDone ? 1 : 0}:${secondDone ? 1 : 0}`;
-    let tex = this.comboBubbleCache.get(key);
-    if (!tex) {
-      tex = this.trackTex(createComboBubbleTexture(first, second, firstDone, secondDone));
-      this.comboBubbleCache.set(key, tex);
+    let key: string = partyKind;
+    for (let i = 0; i < items.length; i += 1) {
+      key += `|${items[i].item}:${items[i].done ? 1 : 0}`;
     }
+    const existing = this.partyBubbleCache.get(key);
+    if (existing) {
+      // Refresh true LRU recency
+      this.partyBubbleCache.delete(key);
+      this.partyBubbleCache.set(key, existing);
+      return existing;
+    }
+    if (this.partyBubbleCache.size >= 64) {
+      for (const candidateKey of this.partyBubbleCache.keys()) {
+        let inUse = false;
+        for (const rig of this.customerRigs.values()) {
+          if (rig.currentBubbleKey === candidateKey) {
+            inUse = true;
+            break;
+          }
+        }
+        if (!inUse) {
+          this.partyBubbleCache.get(candidateKey)?.dispose();
+          this.partyBubbleCache.delete(candidateKey);
+          break;
+        }
+      }
+    }
+    const tex = createPartyOrderBubbleTexture(partyKind, items);
+    this.partyBubbleCache.set(key, tex);
     return tex;
   }
 
@@ -2353,6 +2431,95 @@ export class CrumbAndCupRenderer {
       mat.dispose();
     }
     this.customerRigs.delete(id);
+  }
+
+  private createCompanionRig(comp: PartyCompanion): CompanionRig {
+    const root = new THREE.Group();
+    const bodyGroup = new THREE.Group();
+
+    const outfitMat = new THREE.MeshStandardMaterial({
+      color: comp.outfitColor,
+      roughness: 0.75,
+    });
+    const hairMat = new THREE.MeshStandardMaterial({
+      color: comp.hairColor,
+      roughness: 0.84,
+    });
+    const skinMat = new THREE.MeshStandardMaterial({
+      color: comp.skinColor,
+      roughness: 0.65,
+    });
+
+    for (const sx of [-0.15, 0.15]) {
+      const shoe = new THREE.Mesh(this.customerGeoms.shoe, hairMat);
+      shoe.position.set(sx, 0.11, 0.03);
+      shoe.scale.set(1, 0.7, 1.25);
+      shoe.castShadow = true;
+      bodyGroup.add(shoe);
+    }
+
+    const torso = new THREE.Mesh(this.customerGeoms.torso, outfitMat);
+    torso.position.y = 0.5;
+    torso.castShadow = true;
+    torso.receiveShadow = true;
+    bodyGroup.add(torso);
+
+    for (const ax of [-0.34, 0.34]) {
+      const arm = new THREE.Mesh(this.customerGeoms.arm, outfitMat);
+      arm.position.set(ax, 0.56, 0.16);
+      arm.rotation.x = -0.3;
+      arm.rotation.z = ax < 0 ? 0.28 : -0.28;
+      arm.castShadow = true;
+      bodyGroup.add(arm);
+    }
+
+    const head = new THREE.Mesh(this.customerGeoms.head, skinMat);
+    head.position.y = 1.09;
+    head.castShadow = true;
+    bodyGroup.add(head);
+
+    const hair = new THREE.Mesh(this.customerGeoms.hair, hairMat);
+    hair.position.set(0, 1.13, -0.02);
+    hair.castShadow = true;
+    bodyGroup.add(hair);
+
+    for (const ex of [-0.12, 0.12]) {
+      const eye = new THREE.Mesh(this.customerGeoms.eye, this.itemMaterials.eye);
+      eye.position.set(ex, 1.11, 0.31);
+      bodyGroup.add(eye);
+    }
+
+    const heldAnchor = new THREE.Group();
+    heldAnchor.position.set(0, 0.68, 0.6);
+    heldAnchor.scale.setScalar(1.06);
+    bodyGroup.add(heldAnchor);
+
+    if (comp.isChild) {
+      // Adorable shorter child silhouette for family parties!
+      bodyGroup.scale.set(0.76, 0.72, 0.76);
+    }
+
+    root.add(bodyGroup);
+    this.scene.add(root);
+
+    return {
+      root,
+      bodyGroup,
+      heldAnchor,
+      currentItemKey: null,
+      ownedMaterials: [outfitMat, hairMat, skinMat],
+    };
+  }
+
+  private removeCompanionRig(id: number): void {
+    const rig = this.companionRigs.get(id);
+    if (!rig) return;
+    this.clearGroupGeometries(rig.heldAnchor);
+    this.scene.remove(rig.root);
+    for (const mat of rig.ownedMaterials) {
+      mat.dispose();
+    }
+    this.companionRigs.delete(id);
   }
 
   private createDogRig(dog: DogState): DogRig {
@@ -2702,6 +2869,30 @@ export class CrumbAndCupRenderer {
     }
   }
 
+  private syncTableSpread(rig: StationRig, items: readonly HeldItem[]): void {
+    if (!rig.tableSpreadAnchor) return;
+    const key = items.map((it) => `${it.kind}:${it.warm ? 1 : 0}`).join('|');
+    if (rig.currentTableSpreadKey === key) return;
+    this.clearGroupGeometries(rig.tableSpreadAnchor);
+    rig.currentTableSpreadKey = key;
+
+    const offsets: [number, number][] = [
+      [-0.95, -0.22],
+      [-0.95, 0.24],
+      [0.95, -0.22],
+      [0.95, 0.24],
+    ];
+    const maxItems = Math.min(items.length, 4);
+    for (let i = 0; i < maxItems; i += 1) {
+      const it = items[i];
+      const mesh = this.createItemMesh(it.kind, it.warm);
+      const [ox, oz] = offsets[i];
+      mesh.position.set(ox, 0, oz);
+      mesh.scale.setScalar(0.92);
+      rig.tableSpreadAnchor.add(mesh);
+    }
+  }
+
   resize(width: number, height: number): void {
     if (width <= 0 || height <= 0) return;
     this.viewWidth = width;
@@ -2714,13 +2905,22 @@ export class CrumbAndCupRenderer {
   render(state: GameState): void {
     const t = state.timeElapsed;
 
-    // 0. Dynamic 07:00–19:00 sun, sky, and 17:30 string lights
+    // 0. Dynamic 07:00–19:00 sun, sky, 17:30 string lights, and 3D Digital Order Board screen
     this.updateDayLighting(state);
+    if (this.orderBoardGroup) {
+      this.orderBoardGroup.visible = state.purchasedUpgrades.includes('order_board');
+    }
 
     // 1. Update stations (including runtime-added stations like table_4 and live Decor Mode positions!)
     const hasUmbrellas = state.purchasedUpgrades.includes('umbrella_canopy');
     const hasLushPlanters = state.purchasedUpgrades.includes('lush_planters');
     const hasDeluxeDogs = state.purchasedUpgrades.includes('deluxe_dog_station');
+    this.seatedPartyByTable.clear();
+    for (const c of state.customers) {
+      if (c.phase === 'enjoying' && c.tableStationId && c.tableItems.length > 1) {
+        this.seatedPartyByTable.set(c.tableStationId, c);
+      }
+    }
 
     this.activeStationIds.clear();
     for (const station of state.stations) {
@@ -2828,7 +3028,17 @@ export class CrumbAndCupRenderer {
         rig.lastActiveState = station.isActive;
       }
 
-      this.syncItemMesh(rig, station.item);
+      const seatedParty =
+        station.kind === 'picnic_table' ? this.seatedPartyByTable.get(station.id) : undefined;
+      if (rig.tableSpreadAnchor && seatedParty) {
+        this.syncItemMesh(rig, null);
+        this.syncTableSpread(rig, seatedParty.tableItems);
+      } else {
+        if (rig.tableSpreadAnchor && rig.currentTableSpreadKey) {
+          this.syncTableSpread(rig, []);
+        }
+        this.syncItemMesh(rig, station.item);
+      }
       if (rig.displayAnchor) {
         this.syncDisplayStock(rig, station.displayStock);
       }
@@ -2863,8 +3073,9 @@ export class CrumbAndCupRenderer {
       this.syncItemMesh(rig, player.heldItem);
     }
 
-    // 3. Sync 3D Customers, Order Bubbles (at counter ONLY!), and carried items in hands
+    // 3. Sync 3D Customers, Party Companions (Adults & Kids), Multi-Item Party Bubbles & Bench Seating
     this.activeCustomerIds.clear();
+    this.activeCompanionIds.clear();
     for (const customer of state.customers) {
       this.activeCustomerIds.add(customer.id);
       let rig = this.customerRigs.get(customer.id);
@@ -2879,8 +3090,10 @@ export class CrumbAndCupRenderer {
         customer.phase === 'walking_to_table' ||
         customer.phase === 'leaving';
 
-      rig.root.position.set(toX(customer.x), isSeated ? 0.14 : 0, toZ(customer.y));
+      // Seated guests sit right on the wooden picnic bench height (0.36m) with a cozy sipping sway!
+      rig.root.position.set(toX(customer.x), isSeated ? 0.24 : 0, toZ(customer.y));
       rig.bodyGroup.rotation.y = Math.atan2(customer.facingX, customer.facingY);
+      rig.bodyGroup.rotation.z = isSeated ? Math.sin(t * 1.8 + customer.id) * 0.04 : 0;
       rig.bodyGroup.position.y = isWalking
         ? Math.abs(Math.sin(customer.walkCycle)) * 0.13
         : 0;
@@ -2889,19 +3102,22 @@ export class CrumbAndCupRenderer {
 
       if (customer.phase === 'waiting_at_counter') {
         rig.bubbleSprite.visible = true;
-        rig.bubbleSprite.position.y = 2.42 + Math.sin(t * 3 + customer.id) * 0.08;
-        if (customer.order2) {
-          const comboKey = `combo:${customer.order}:${customer.order2}:${customer.orderDone ? 1 : 0}:${customer.order2Done ? 1 : 0}`;
-          rig.bubbleSprite.scale.set(2.15, 1.45, 1);
-          if (rig.currentBubbleKey !== comboKey) {
-            rig.bubbleMat.map = this.getComboBubbleTexture(
-              customer.order,
-              customer.order2,
-              customer.orderDone,
-              customer.order2Done,
+        rig.bubbleSprite.position.y = 2.46 + Math.sin(t * 3 + customer.id) * 0.08;
+        if (customer.orderItems.length >= 2) {
+          const itemCount = Math.min(4, customer.orderItems.length);
+          let partyKey: string = customer.partyKind;
+          for (let k = 0; k < customer.orderItems.length; k += 1) {
+            partyKey += `|${customer.orderItems[k].item}:${customer.orderItems[k].done ? 1 : 0}`;
+          }
+          const scaleW = itemCount === 2 ? 2.15 : itemCount === 3 ? 2.68 : 3.15;
+          rig.bubbleSprite.scale.set(scaleW, 1.45, 1);
+          if (rig.currentBubbleKey !== partyKey) {
+            rig.bubbleMat.map = this.getPartyBubbleTexture(
+              customer.partyKind,
+              customer.orderItems,
             );
             rig.bubbleMat.needsUpdate = true;
-            rig.currentBubbleKey = comboKey;
+            rig.currentBubbleKey = partyKey;
           }
         } else {
           rig.bubbleSprite.scale.set(1.65, 1.45, 1);
@@ -2913,8 +3129,8 @@ export class CrumbAndCupRenderer {
         }
       } else if (customer.phase === 'enjoying') {
         rig.bubbleSprite.visible = true;
-        rig.bubbleSprite.scale.set(1.5, 1.32, 1);
-        rig.bubbleSprite.position.y = 2.25 + Math.sin(t * 2.5 + customer.id) * 0.06;
+        rig.bubbleSprite.scale.set(1.42, 1.25, 1);
+        rig.bubbleSprite.position.y = 2.18 + Math.sin(t * 2.4 + customer.id) * 0.05;
         if (rig.currentBubbleKey !== 'happy') {
           rig.bubbleMat.map = this.orderBubbleTextures.happy;
           rig.bubbleMat.needsUpdate = true;
@@ -2932,11 +3148,43 @@ export class CrumbAndCupRenderer {
       } else {
         rig.bubbleSprite.visible = false;
       }
+
+      // Sync Couple Partner & Family Kids!
+      for (const comp of customer.companions) {
+        this.activeCompanionIds.add(comp.id);
+        let cRig = this.companionRigs.get(comp.id);
+        if (!cRig) {
+          cRig = this.createCompanionRig(comp);
+          this.companionRigs.set(comp.id, cRig);
+        }
+
+        const compSeated = isSeated && comp.path.length === 0;
+        const compMoving = !compSeated && (isWalking || comp.path.length > 0);
+        cRig.root.position.set(
+          toX(comp.x),
+          compSeated ? (comp.isChild ? 0.34 : 0.24) : 0,
+          toZ(comp.y),
+        );
+        cRig.bodyGroup.rotation.y = Math.atan2(comp.facingX, comp.facingY);
+        cRig.bodyGroup.rotation.z = compSeated
+          ? Math.sin(t * 2.1 + comp.id) * 0.045
+          : 0;
+        cRig.bodyGroup.position.y = compMoving
+          ? Math.abs(Math.sin(comp.walkCycle)) * (comp.isChild ? 0.15 : 0.13)
+          : 0;
+
+        this.syncItemMesh(cRig, comp.carriedItem);
+      }
     }
 
     for (const id of this.customerRigs.keys()) {
       if (!this.activeCustomerIds.has(id)) {
         this.removeCustomerRig(id);
+      }
+    }
+    for (const id of this.companionRigs.keys()) {
+      if (!this.activeCompanionIds.has(id)) {
+        this.removeCompanionRig(id);
       }
     }
 
@@ -3066,6 +3314,13 @@ export class CrumbAndCupRenderer {
     for (const id of [...this.customerRigs.keys()]) {
       this.removeCustomerRig(id);
     }
+    for (const id of [...this.companionRigs.keys()]) {
+      this.removeCompanionRig(id);
+    }
+    for (const tex of this.partyBubbleCache.values()) {
+      tex.dispose();
+    }
+    this.partyBubbleCache.clear();
     for (const id of [...this.dogRigs.keys()]) {
       this.removeDogRig(id);
     }

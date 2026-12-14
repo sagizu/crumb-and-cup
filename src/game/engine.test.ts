@@ -13,7 +13,9 @@ import {
   WARM_PASTRY_DURATION,
   YARD_BOUNDS,
   formatClockTime,
+  getDailySpecialForDay,
   getDayPeriod,
+  getPicnicTableSeats,
 } from './config';
 import {
   buyUpgrade,
@@ -21,6 +23,7 @@ import {
   createInitialState,
   endDayNow,
   findSmartSnapStation,
+  getActiveOrderTickets,
   getPlayerPrompt,
   hasUpgrade,
   moveYardItem,
@@ -30,6 +33,7 @@ import {
   startNextDay,
   stepGame,
 } from './engine';
+import { findYardPath } from './pathfinding';
 import type { GameState, InputSnapshot, PlayerState, StationState } from './types';
 
 function emptyInput(): InputSnapshot {
@@ -423,6 +427,118 @@ describe('Crumb & Cup — Engine & Sprint 5 Overcooked × Leafy Corner', () => {
     deliver1.p1.pickupPressed = true;
     stepGame(state, deliver1, 0.016);
     expect(comboGuest.orderDone).toBe(true);
-    expect(comboGuest.waitTime).toBeLessThanOrEqual(COZY_BONUSES.politeLeaveSec - 39);
+    expect(comboGuest.waitTime).toBeLessThanOrEqual(comboGuest.maxWaitTime - 39);
+  });
+
+  it('routes guests around picnic tables via A*, serves Couple & Family parties onto 4 bench seats, and unlocks Digital Order Board', () => {
+    const state = createInitialState();
+    state.isOpen = false;
+    state.coins = 100;
+
+    // 1. Unlock Digital Order Board upgrade (50 coins)
+    expect(buyUpgrade(state, 'order_board')).toBe(true);
+    expect(hasUpgrade(state, 'order_board')).toBe(true);
+    expect(state.coins).toBe(50);
+
+    // 2. Obstacle-free A* pathfinding routes AROUND picnic tables (never cutting straight through table interiors!)
+    const table2 = state.stations.find((s) => s.id === 'table_2')!;
+    const path = findYardPath(
+      state,
+      table2.x - 45,
+      table2.y + table2.h * 0.5,
+      table2.x + table2.w + 45,
+      table2.y + table2.h * 0.5,
+    );
+    expect(path.length).toBeGreaterThan(1);
+    for (const pt of path) {
+      const insideTable =
+        pt.x > table2.x + 2 &&
+        pt.x < table2.x + table2.w - 2 &&
+        pt.y > table2.y + 2 &&
+        pt.y < table2.y + table2.h - 2;
+      expect(insideTable).toBe(false);
+    }
+
+    // 3. Family party (4 people: 2 adults + 2 kids) with 4 items & live Digital Order Board ticket
+    const counter = state.stations.find((s) => s.id === 'counter')!;
+    counter.item = null;
+    const family = spawnCustomer(
+      state,
+      'latte_cup',
+      'table',
+      false,
+      null,
+      'family',
+      ['latte_cup', 'espresso_cup', 'croissant', 'croissant'],
+    )!;
+    expect(family.partyKind).toBe('family');
+    expect(family.companions.length).toBe(3); // 1 second adult + 2 kids!
+    expect(family.companions.filter((c) => c.isChild).length).toBe(2);
+    expect(family.orderItems.length).toBe(4);
+    expect(family.maxWaitTime).toBe(
+      COZY_BONUSES.politeLeaveSec + 3 * COZY_BONUSES.extraItemPatienceSec,
+    );
+
+    // Arrive at counter & verify Digital Order Ticket Rail snapshot
+    family.x = family.targetX;
+    family.y = family.targetY;
+    family.path = [];
+    family.phase = 'waiting_at_counter';
+    const tickets = getActiveOrderTickets(state);
+    expect(tickets.length).toBe(1);
+    expect(tickets[0].partyKind).toBe('family');
+    expect(tickets[0].items.length).toBe(4);
+
+    // Deliver all 4 items across P1 & P2
+    const p1 = state.players[0];
+    p1.x = counter.x + counter.w * 0.5;
+    p1.y = counter.y - 24;
+    p1.facingX = 0;
+    p1.facingY = 1;
+    const coinsBefore = state.coins;
+    const heartsBefore = state.cozyHearts;
+    const toServe: ('latte_cup' | 'espresso_cup' | 'croissant')[] = [
+      'latte_cup',
+      'espresso_cup',
+      'croissant',
+      'croissant',
+    ];
+    for (const itemKind of toServe) {
+      p1.heldItem = { kind: itemKind, warm: true, warmTimer: 40 };
+      const serveIn = emptyInput();
+      serveIn.p1.pickupPressed = true;
+      stepGame(state, serveIn, 0.016);
+    }
+
+    expect(family.phase).toBe('walking_to_table');
+    expect(family.tableStationId).not.toBeNull();
+    expect(family.tableItems.length).toBe(4);
+    // Earned Family Feast (+8) + Order Board (+1) + Swift (+3) + 2x Warm Oven + 2x Daily Special (Day 1 = croissant)
+    expect(state.cozyHearts).toBeGreaterThanOrEqual(
+      heartsBefore + COZY_BONUSES.familyBonusHearts,
+    );
+    expect(state.coins).toBe(
+      coinsBefore +
+        MENU_PRICES.latte_cup +
+        MENU_PRICES.espresso_cup +
+        MENU_PRICES.croissant * 2 +
+        (getDailySpecialForDay(1) === 'croissant' ? COZY_BONUSES.dailySpecialCoins * 2 : 0) +
+        COZY_BONUSES.warmPastryTipCoins * 2 +
+        COZY_BONUSES.swiftTipCoins +
+        COZY_BONUSES.familyTipCoins +
+        COZY_BONUSES.orderBoardTipCoins,
+    );
+
+    // Advance until family walks around tables and sits on all 4 wooden bench seats
+    advanceTime(state, 10);
+    expect(family.phase).toBe('enjoying');
+    const assignedTable = state.stations.find((s) => s.id === family.tableStationId)!;
+    const seats = getPicnicTableSeats(assignedTable);
+    expect(Math.hypot(family.x - seats[0].x, family.y - seats[0].y)).toBeLessThan(2);
+    for (const comp of family.companions) {
+      const expectedSeat = seats[comp.seatIndex];
+      expect(Math.hypot(comp.x - expectedSeat.x, comp.y - expectedSeat.y)).toBeLessThan(2);
+    }
+    expect(family.enjoyTimer).toBeGreaterThan(15);
   });
 });

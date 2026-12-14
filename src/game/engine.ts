@@ -1,5 +1,6 @@
 import {
   CART_BOUNDS,
+  CHILD_APPEARANCES,
   COUNTER_QUEUE_SLOTS,
   COZY_BONUSES,
   CROISSANT_BATCH_SIZE,
@@ -33,7 +34,13 @@ import {
   YARD_PROP_CATALOG,
   getDailySpecialForDay,
   getDayPeriod,
+  getPicnicTableSeats,
 } from './config';
+import {
+  findYardPath,
+  getBenchApproachPoint,
+  resolveActorObstacles,
+} from './pathfinding';
 import type {
   CustomerState,
   DayDurationSeconds,
@@ -45,7 +52,10 @@ import type {
   InputSnapshot,
   ItemKind,
   MenuItemKind,
+  OrderEntry,
   ParticleKind,
+  PartyCompanion,
+  PartyKind,
   PlayerInputFrame,
   PlayerState,
   PlayerStationPrompt,
@@ -334,31 +344,188 @@ function findFreePicnicTable(state: GameState): StationState | null {
   return null;
 }
 
+function syncLegacyOrderFields(customer: CustomerState): void {
+  const first = customer.orderItems[0];
+  const second = customer.orderItems[1] ?? null;
+  if (first) {
+    customer.order = first.item;
+    customer.orderDone = first.done;
+  }
+  customer.order2 = second ? second.item : null;
+  customer.order2Done = second ? second.done : false;
+}
+
 function customerNeedsItem(customer: CustomerState, itemKind: MenuItemKind): boolean {
-  if (!customer.orderDone && customer.order === itemKind) return true;
-  if (customer.order2 && !customer.order2Done && customer.order2 === itemKind) return true;
-  return false;
+  return customer.orderItems.some((entry) => !entry.done && entry.item === itemKind);
 }
 
 /**
- * Find the longest-waiting customer at the front Serving Counter who needs `itemKind`.
+ * Find the best waiting party at the front Serving Counter who needs `itemKind`
+ * (preferring partially fulfilled parties first, then longest-waiting).
  */
 function findMatchingCounterCustomer(
   state: GameState,
   itemKind: MenuItemKind,
 ): CustomerState | null {
   let best: CustomerState | null = null;
+  let bestProgress = -1;
   for (const customer of state.customers) {
     if (
       customer.phase === 'waiting_at_counter' &&
       customerNeedsItem(customer, itemKind)
     ) {
-      if (!best || customer.waitTime > best.waitTime) {
+      const doneCount = customer.orderItems.filter((e) => e.done).length;
+      if (
+        !best ||
+        doneCount > bestProgress ||
+        (doneCount === bestProgress && customer.waitTime > best.waitTime)
+      ) {
         best = customer;
+        bestProgress = doneCount;
       }
     }
   }
   return best;
+}
+
+function assignRouteToTarget(
+  state: GameState,
+  actor: { x: number; y: number; targetX: number; targetY: number; path: Vec2[] },
+  goalX: number,
+  goalY: number,
+  ignoreStationId?: string | null,
+): void {
+  actor.targetX = goalX;
+  actor.targetY = goalY;
+  actor.path = findYardPath(state, actor.x, actor.y, goalX, goalY, ignoreStationId);
+}
+
+function assignRouteToBenchSeat(
+  state: GameState,
+  actor: { x: number; y: number; targetX: number; targetY: number; path: Vec2[] },
+  seatX: number,
+  seatY: number,
+  seatFacingY: number,
+): void {
+  const approach = getBenchApproachPoint(seatX, seatY, seatFacingY);
+  const path = findYardPath(state, actor.x, actor.y, approach.x, approach.y);
+  path.push({ x: seatX, y: seatY });
+  actor.targetX = seatX;
+  actor.targetY = seatY;
+  actor.path = path;
+}
+
+function assignRouteLeavingBench(
+  state: GameState,
+  actor: { x: number; y: number; targetX: number; targetY: number; path: Vec2[] },
+  seatFacingY: number,
+  exitX: number,
+  exitY: number,
+): void {
+  const stepOff = getBenchApproachPoint(actor.x, actor.y, seatFacingY);
+  const path = findYardPath(state, stepOff.x, stepOff.y, exitX, exitY);
+  actor.targetX = exitX;
+  actor.targetY = exitY;
+  actor.path = [stepOff, ...path];
+}
+
+function followWaypointPath(
+  actor: {
+    x: number;
+    y: number;
+    targetX: number;
+    targetY: number;
+    facingX: number;
+    facingY: number;
+    walkCycle: number;
+    path: Vec2[];
+  },
+  speed: number,
+  dt: number,
+): boolean {
+  let remainingMove = speed * dt;
+
+  while (remainingMove > 0) {
+    const waypoint = actor.path.length > 0 ? actor.path[0] : { x: actor.targetX, y: actor.targetY };
+    const dx = waypoint.x - actor.x;
+    const dy = waypoint.y - actor.y;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist <= 5) {
+      actor.x = waypoint.x;
+      actor.y = waypoint.y;
+      if (actor.path.length > 0) {
+        actor.path.shift();
+      }
+      if (actor.path.length === 0) {
+        const finalDist = Math.hypot(actor.targetX - actor.x, actor.targetY - actor.y);
+        if (finalDist <= 6) {
+          actor.x = actor.targetX;
+          actor.y = actor.targetY;
+          return true;
+        }
+      }
+      continue;
+    }
+
+    const step = Math.min(dist, remainingMove);
+    actor.facingX = dx / dist;
+    actor.facingY = dy / dist;
+    actor.x += actor.facingX * step;
+    actor.y += actor.facingY * step;
+    actor.walkCycle += (step / Math.max(1, speed)) * 8.5;
+    remainingMove -= step;
+    if (step < dist) break;
+  }
+
+  return (
+    actor.path.length === 0 &&
+    Math.hypot(actor.targetX - actor.x, actor.targetY - actor.y) <= 6
+  );
+}
+
+function repathMovingParties(state: GameState): void {
+  for (const c of state.customers) {
+    if (c.phase === 'walking_to_counter' || c.phase === 'leaving') {
+      assignRouteToTarget(state, c, c.targetX, c.targetY);
+      for (const comp of c.companions) {
+        assignRouteToTarget(state, comp, comp.targetX, comp.targetY);
+      }
+    } else if (c.phase === 'walking_to_table' && c.tableStationId) {
+      const table = state.stations.find((s) => s.id === c.tableStationId);
+      if (table) {
+        const seats = getPicnicTableSeats(table);
+        const s0 = seats[c.seatIndex % 4];
+        assignRouteToBenchSeat(state, c, s0.x, s0.y, s0.facingY);
+        for (const comp of c.companions) {
+          const cs = seats[comp.seatIndex % 4];
+          assignRouteToBenchSeat(state, comp, cs.x, cs.y, cs.facingY);
+        }
+      }
+    } else if (c.phase === 'enjoying' && c.tableStationId) {
+      const table = state.stations.find((s) => s.id === c.tableStationId);
+      if (table) {
+        const seats = getPicnicTableSeats(table);
+        const s0 = seats[c.seatIndex % 4];
+        c.x = s0.x;
+        c.y = s0.y;
+        c.targetX = s0.x;
+        c.targetY = s0.y;
+        c.facingX = s0.facingX;
+        c.facingY = s0.facingY;
+        for (const comp of c.companions) {
+          const cs = seats[comp.seatIndex % 4];
+          comp.x = cs.x;
+          comp.y = cs.y;
+          comp.targetX = cs.x;
+          comp.targetY = cs.y;
+          comp.facingX = cs.facingX;
+          comp.facingY = cs.facingY;
+          comp.path = [];
+        }
+      }
+    }
+  }
 }
 
 /**
@@ -432,50 +599,81 @@ function serveCounterCustomer(
     bonusTags.push('Warm Oven +4');
   }
 
-  // Mark which slot of this customer's order was fulfilled
-  if (!customer.orderDone && customer.order === itemKind) {
-    customer.orderDone = true;
-  } else if (customer.order2 && !customer.order2Done && customer.order2 === itemKind) {
-    customer.order2Done = true;
+  // Mark the first matching undelivered slot of this party's order
+  const entry = customer.orderItems.find((e) => !e.done && e.item === itemKind);
+  if (entry) {
+    entry.done = true;
   }
+  syncLegacyOrderFields(customer);
 
   player.heldItem = null;
   counterStation.actionPulse = 1;
 
-  const isCombo = customer.order2 !== null;
-  const fullyServed = customer.orderDone && (!isCombo || customer.order2Done);
+  // Hand the delivered item visibly to the leader or one of their companions + store for table spread
+  customer.tableItems.push(deliveredItem);
+  if (!customer.carriedItem) {
+    customer.carriedItem = deliveredItem;
+  } else {
+    const emptyHandedComp = customer.companions.find((comp) => !comp.carriedItem);
+    if (emptyHandedComp) {
+      emptyHandedComp.carriedItem = deliveredItem;
+    } else {
+      customer.carriedItem = deliveredItem;
+    }
+  }
+
+  const doneCount = customer.orderItems.filter((e) => e.done).length;
+  const totalCount = customer.orderItems.length;
+  const fullyServed = doneCount >= totalCount;
 
   if (!fullyServed) {
-    // 1/2 of a Crumb & Cup Pairing Combo delivered!
+    // Partial delivery on a Combo / Couple / Family order!
     state.coins += basePrice + tip;
     state.dailyCoins += basePrice + tip;
     state.cozyHearts += heartsEarned;
     state.dailyHearts += heartsEarned;
-    customer.carriedItem = deliveredItem;
-    // Generous co-op grace window so the partner has plenty of time to bring item 2
+    // Generous co-op grace window so both players have plenty of time for remaining party items
     customer.waitTime = Math.min(
       customer.waitTime,
-      Math.max(0, COZY_BONUSES.politeLeaveSec - 40),
+      Math.max(0, customer.maxWaitTime - 45),
     );
     emitSound(state, 'serve');
     emitSound(state, 'coins');
-    const remaining = !customer.orderDone ? customer.order : (customer.order2 as MenuItemKind);
-    state.statusHint = `1/2 for ${customer.name}! Still waiting for ${ITEM_LABELS[remaining]}`;
+    const remainingLabels = customer.orderItems
+      .filter((e) => !e.done)
+      .map((e) => ITEM_LABELS[e.item]);
+    state.statusHint = `${doneCount}/${totalCount} for ${customer.partyLabel}! Still waiting for ${remainingLabels.join(', ')}`;
     spawnParticle(state, 'sparkle', customer.x, customer.y - 16, 0, -24, 0.85, 8, PALETTE.gold);
     return;
   }
 
   // Full order complete!
+  const isSoloCombo = customer.partyKind === 'solo' && totalCount >= 2;
+  const isCelebrationOrder = isSoloCombo || customer.partyKind !== 'solo';
+
   if (customer.waitTime <= COZY_BONUSES.swiftServiceWindowSec) {
     tip += COZY_BONUSES.swiftTipCoins;
     heartsEarned += 1;
-    bonusTags.push('Swift +3');
+    bonusTags.push(`Swift +${COZY_BONUSES.swiftTipCoins}`);
   }
 
-  if (isCombo) {
+  if (isSoloCombo) {
     tip += COZY_BONUSES.comboTipCoins;
     heartsEarned += COZY_BONUSES.comboBonusHearts;
     bonusTags.push(`Crumb & Cup Combo +${COZY_BONUSES.comboTipCoins}`);
+  } else if (customer.partyKind === 'couple') {
+    tip += COZY_BONUSES.coupleTipCoins;
+    heartsEarned += COZY_BONUSES.coupleBonusHearts;
+    bonusTags.push(`Couple Treat +${COZY_BONUSES.coupleTipCoins}`);
+  } else if (customer.partyKind === 'family') {
+    tip += COZY_BONUSES.familyTipCoins;
+    heartsEarned += COZY_BONUSES.familyBonusHearts;
+    bonusTags.push(`Family Feast +${COZY_BONUSES.familyTipCoins}`);
+  }
+
+  if (hasUpgrade(state, 'order_board')) {
+    tip += COZY_BONUSES.orderBoardTipCoins;
+    bonusTags.push(`Order Board +${COZY_BONUSES.orderBoardTipCoins}`);
   }
 
   const freeTable =
@@ -493,30 +691,58 @@ function serveCounterCustomer(
   state.servedCount += 1;
   state.dailyServed += 1;
 
-  // Release counter slot and put item visibly in customer's hands
+  // Release counter slot and route the entire party around yard obstacles!
   customer.counterSlot = null;
-  customer.carriedItem = deliveredItem;
   customer.servedHappy = true;
 
   if (freeTable) {
     customer.tableStationId = freeTable.id;
     customer.phase = 'walking_to_table';
-    customer.targetX = freeTable.x + freeTable.w * 0.5;
-    customer.targetY = freeTable.y + freeTable.h + 14;
+    const seats = getPicnicTableSeats(freeTable);
+    const leaderSeat = seats[customer.seatIndex % 4];
+    assignRouteToBenchSeat(
+      state,
+      customer,
+      leaderSeat.x,
+      leaderSeat.y,
+      leaderSeat.facingY,
+    );
+    for (const comp of customer.companions) {
+      const seat = seats[comp.seatIndex % 4];
+      assignRouteToBenchSeat(state, comp, seat.x, seat.y, seat.facingY);
+    }
   } else {
     customer.tableStationId = null;
     customer.phase = 'leaving';
-    customer.targetX = CUSTOMER_PACING.spawnX;
-    customer.targetY = CUSTOMER_PACING.spawnY;
+    assignRouteToTarget(
+      state,
+      customer,
+      CUSTOMER_PACING.spawnX,
+      CUSTOMER_PACING.spawnY,
+    );
+    for (let idx = 0; idx < customer.companions.length; idx += 1) {
+      const comp = customer.companions[idx];
+      assignRouteToTarget(
+        state,
+        comp,
+        CUSTOMER_PACING.spawnX + (idx - 0.5) * 32,
+        CUSTOMER_PACING.spawnY + 14,
+      );
+    }
   }
 
-  emitSound(state, isCombo ? 'combo' : 'serve');
+  emitSound(state, isCelebrationOrder ? 'combo' : 'serve');
   emitSound(state, 'coins');
 
   const bonusSuffix = bonusTags.length > 0 ? ` (${bonusTags.join(', ')})` : '';
-  state.statusHint = isCombo
-    ? `Crumb & Cup Combo for ${customer.name}! +${totalCoins} coins${bonusSuffix}`
-    : `Served ${ITEM_LABELS[itemKind]} to ${customer.name}! +${totalCoins} coins${bonusSuffix}`;
+  state.statusHint =
+    customer.partyKind === 'family'
+      ? `Family Feast served to ${customer.partyLabel}! +${totalCoins} coins${bonusSuffix}`
+      : customer.partyKind === 'couple'
+        ? `Served ${customer.partyLabel}! +${totalCoins} coins${bonusSuffix}`
+        : isSoloCombo
+          ? `Crumb & Cup Combo for ${customer.name}! +${totalCoins} coins${bonusSuffix}`
+          : `Served ${ITEM_LABELS[itemKind]} to ${customer.name}! +${totalCoins} coins${bonusSuffix}`;
 
   const cx = customer.x;
   const cy = customer.y;
@@ -533,7 +759,7 @@ function serveCounterCustomer(
       PALETTE.heart,
     );
   }
-  for (let i = 0; i < (isCombo ? 6 : 4); i += 1) {
+  for (let i = 0; i < (isCelebrationOrder ? 6 : 4); i += 1) {
     spawnParticle(
       state,
       'sparkle',
@@ -1438,6 +1664,36 @@ export function getPlayerPrompt(
   };
 }
 
+export interface OrderTicketSnapshot {
+  customerId: number;
+  ticketNumber: number;
+  partyKind: PartyKind;
+  partyLabel: string;
+  seatKind: 'table' | 'takeaway';
+  items: readonly OrderEntry[];
+  patienceRatio: number; // 1.0 -> 0.0 relaxed indicator
+}
+
+export function getActiveOrderTickets(state: GameState): OrderTicketSnapshot[] {
+  const tickets: OrderTicketSnapshot[] = [];
+  for (const c of state.customers) {
+    if (c.phase !== 'waiting_at_counter' && c.phase !== 'walking_to_counter') {
+      continue;
+    }
+    tickets.push({
+      customerId: c.id,
+      ticketNumber: c.ticketNumber,
+      partyKind: c.partyKind,
+      partyLabel: c.partyLabel,
+      seatKind: c.seatKind,
+      items: c.orderItems.map((e) => ({ ...e })),
+      patienceRatio: clamp(1 - c.waitTime / Math.max(1, c.maxWaitTime), 0, 1),
+    });
+  }
+  tickets.sort((a, b) => a.ticketNumber - b.ticketNumber);
+  return tickets;
+}
+
 export function endDayNow(state: GameState): void {
   if (state.dayEnded) return;
   state.dayEnded = true;
@@ -1462,6 +1718,7 @@ export function startNextDay(state: GameState): void {
   state.dailyServed = 0;
   state.customers = [];
   state.dogs = [];
+  state.nextTicketNumber = 1;
   state.customerSpawnTimer = CUSTOMER_PACING.firstSpawnDelaySec;
 
   for (const station of state.stations) {
@@ -1578,12 +1835,78 @@ function stepStationProcesses(state: GameState, dt: number): void {
   }
 }
 
+function buildPartyOrderItems(
+  id: number,
+  partyKind: PartyKind,
+  primaryOrder: MenuItemKind,
+  wavePool: readonly MenuItemKind[],
+  forcedOrder2?: MenuItemKind | null,
+  forcedOrderItems?: readonly MenuItemKind[],
+): OrderEntry[] {
+  if (forcedOrderItems && forcedOrderItems.length > 0) {
+    return forcedOrderItems.slice(0, 4).map((item) => ({ item, done: false }));
+  }
+
+  if (partyKind === 'solo') {
+    const items: OrderEntry[] = [{ item: primaryOrder, done: false }];
+    if (forcedOrder2 !== undefined) {
+      if (forcedOrder2) items.push({ item: forcedOrder2, done: false });
+    } else if (id % 4 === 0 && (primaryOrder === 'espresso_cup' || primaryOrder === 'latte_cup')) {
+      items.push({ item: 'croissant', done: false });
+    }
+    return items;
+  }
+
+  if (partyKind === 'couple') {
+    const secondDrink: MenuItemKind =
+      primaryOrder === 'espresso_cup'
+        ? 'latte_cup'
+        : primaryOrder === 'latte_cup'
+          ? 'espresso_cup'
+          : 'latte_cup';
+    const items: OrderEntry[] = [
+      { item: primaryOrder, done: false },
+      { item: forcedOrder2 ?? secondDrink, done: false },
+    ];
+    // Every other couple adds a shared pastry to enjoy at the table!
+    if (id % 2 === 0 && primaryOrder !== 'croissant' && primaryOrder !== 'sourdough_loaf') {
+      items.push({ item: 'croissant', done: false });
+    }
+    return items;
+  }
+
+  // Family (3–4 people): 2 adult drinks + 1–2 bakery treats for the kids & table!
+  const adultDrink1: MenuItemKind =
+    primaryOrder === 'espresso_cup' || primaryOrder === 'latte_cup'
+      ? primaryOrder
+      : 'latte_cup';
+  const adultDrink2: MenuItemKind =
+    adultDrink1 === 'latte_cup' ? 'espresso_cup' : 'latte_cup';
+  const kidTreat1: MenuItemKind = 'croissant';
+  const items: OrderEntry[] = [
+    { item: adultDrink1, done: false },
+    { item: adultDrink2, done: false },
+    { item: kidTreat1, done: false },
+  ];
+  // 4-person families add a 4th treat (croissant or warm sourdough loaf for the table)
+  if (id % 2 === 0) {
+    const extraTreat: MenuItemKind =
+      wavePool[id % wavePool.length] === 'sourdough_loaf'
+        ? 'sourdough_loaf'
+        : 'croissant';
+    items.push({ item: extraTreat, done: false });
+  }
+  return items;
+}
+
 export function spawnCustomer(
   state: GameState,
   forcedOrder?: MenuItemKind,
   forcedSeatKind?: 'table' | 'takeaway',
   forcedHasDog?: boolean,
   forcedOrder2?: MenuItemKind | null,
+  forcedPartyKind?: PartyKind,
+  forcedOrderItems?: readonly MenuItemKind[],
 ): CustomerState | null {
   if (state.customers.length >= CUSTOMER_PACING.maxActiveCustomers) {
     return null;
@@ -1606,55 +1929,180 @@ export function spawnCustomer(
   }
 
   const id = state.nextCustomerId++;
+  const ticketNumber = state.nextTicketNumber++;
   const appearance = CUSTOMER_APPEARANCES[(id - 1) % CUSTOMER_APPEARANCES.length];
   const wave = DAY_WAVES[getDayPeriod(state.dayTimeMinutes)];
-  const order = forcedOrder ?? wave.menuPool[(id - 1) % wave.menuPool.length];
+  const primaryOrder =
+    forcedOrder ?? wave.menuPool[(id - 1) % wave.menuPool.length];
 
-  // Every 4th customer naturally orders a 2-player "Crumb & Cup Pairing Combo" (Drink + Croissant)!
-  let order2: MenuItemKind | null = null;
-  if (forcedOrder2 !== undefined) {
-    order2 = forcedOrder2;
-  } else if (id % 4 === 0 && (order === 'espresso_cup' || order === 'latte_cup')) {
-    order2 = 'croissant';
+  // Natural solo / couple / family mix (respecting legacy unit tests when explicit solo args are passed)
+  let partyKind: PartyKind;
+  if (forcedPartyKind) {
+    partyKind = forcedPartyKind;
+  } else if (forcedOrder2 !== undefined || forcedOrder !== undefined) {
+    partyKind = 'solo';
+  } else {
+    const mod = id % 3;
+    partyKind = mod === 1 ? 'solo' : mod === 2 ? 'couple' : 'family';
   }
 
+  const orderItems = buildPartyOrderItems(
+    id,
+    partyKind,
+    primaryOrder,
+    wave.menuPool,
+    forcedOrder2,
+    forcedOrderItems,
+  );
+
+  // Couples & families almost always dine in on picnic tables so the yard stays cozy & bustling!
   const wantsTakeaway =
     forcedSeatKind !== undefined
       ? forcedSeatKind === 'takeaway'
-      : order === 'sourdough_loaf'
-        ? true
-        : order2 !== null
+      : partyKind === 'family'
+        ? false
+        : partyKind === 'couple'
           ? false
-          : ((id * 37) % 100) / 100 < wave.takeawayChance;
+          : orderItems.length >= 2
+            ? false
+            : primaryOrder === 'sourdough_loaf'
+              ? ((id * 29) % 100) < 45
+              : ((id * 37) % 100) / 100 < wave.takeawayChance;
 
   const hasDog =
     forcedHasDog !== undefined
       ? forcedHasDog
-      : ((id * 53 + 17) % 100) / 100 < wave.dogChance;
+      : partyKind === 'family'
+        ? ((id * 41) % 100) < 62
+        : ((id * 53 + 17) % 100) / 100 < wave.dogChance;
 
   const slotPos = COUNTER_QUEUE_SLOTS[openSlot];
   const startX = CUSTOMER_PACING.spawnX + ((id % 3) - 1) * 44;
   const startY = CUSTOMER_PACING.spawnY;
 
+  // Build partner / family companions!
+  const companions: PartyCompanion[] = [];
+  let partyLabel: string = appearance.name;
+
+  if (partyKind === 'couple') {
+    const partnerLook =
+      CUSTOMER_APPEARANCES[(id + 2) % CUSTOMER_APPEARANCES.length];
+    partyLabel = `${appearance.name} & ${partnerLook.name}`;
+    const compX = startX + 28;
+    const compY = startY + 12;
+    const queueX = slotPos.x + (openSlot === 2 ? -24 : 26);
+    const queueY = slotPos.y + 26;
+    const comp: PartyCompanion = {
+      id: id * 10 + 1,
+      name: partnerLook.name,
+      isChild: false,
+      x: compX,
+      y: compY,
+      targetX: queueX,
+      targetY: queueY,
+      facingX: 0,
+      facingY: -1,
+      walkCycle: 0.6,
+      outfitColor: partnerLook.outfit,
+      hairColor: partnerLook.hair,
+      skinColor: partnerLook.skin,
+      seatIndex: 1,
+      carriedItem: null,
+      path: [],
+    };
+    assignRouteToTarget(state, comp, queueX, queueY);
+    companions.push(comp);
+  } else if (partyKind === 'family') {
+    const partnerLook =
+      CUSTOMER_APPEARANCES[(id + 3) % CUSTOMER_APPEARANCES.length];
+    partyLabel = `${appearance.name}'s Family`;
+    const kidCount = orderItems.length >= 4 ? 2 : 1;
+
+    // Companion 1: Second parent
+    const parentQueueX = slotPos.x + (openSlot === 2 ? -24 : 26);
+    const parentQueueY = slotPos.y + 24;
+    const parentComp: PartyCompanion = {
+      id: id * 10 + 1,
+      name: partnerLook.name,
+      isChild: false,
+      x: startX + 28,
+      y: startY + 10,
+      targetX: parentQueueX,
+      targetY: parentQueueY,
+      facingX: 0,
+      facingY: -1,
+      walkCycle: 0.5,
+      outfitColor: partnerLook.outfit,
+      hairColor: partnerLook.hair,
+      skinColor: partnerLook.skin,
+      seatIndex: 1,
+      carriedItem: null,
+      path: [],
+    };
+    assignRouteToTarget(state, parentComp, parentQueueX, parentQueueY);
+    companions.push(parentComp);
+
+    // Companion 2 (& optional 3): Adorable kids!
+    for (let k = 0; k < kidCount; k += 1) {
+      const childLook =
+        CHILD_APPEARANCES[(id + k) % CHILD_APPEARANCES.length];
+      const kidQueueX = slotPos.x + (k === 0 ? -18 : 18);
+      const kidQueueY = slotPos.y + 40;
+      const kidComp: PartyCompanion = {
+        id: id * 10 + 2 + k,
+        name: childLook.name,
+        isChild: true,
+        x: startX + (k === 0 ? -24 : 46),
+        y: startY + 24,
+        targetX: kidQueueX,
+        targetY: kidQueueY,
+        facingX: 0,
+        facingY: -1,
+        walkCycle: 1.1 + k * 0.7,
+        outfitColor: childLook.outfit,
+        hairColor: childLook.hair,
+        skinColor: childLook.skin,
+        seatIndex: 2 + k,
+        carriedItem: null,
+        path: [],
+      };
+      assignRouteToTarget(state, kidComp, kidQueueX, kidQueueY);
+      companions.push(kidComp);
+    }
+  }
+
+  const maxWaitTime =
+    COZY_BONUSES.politeLeaveSec +
+    Math.max(0, orderItems.length - 1) * COZY_BONUSES.extraItemPatienceSec;
+
   const customer: CustomerState = {
     id,
+    ticketNumber,
     name: appearance.name,
+    partyKind,
+    partyLabel,
     x: startX,
     y: startY,
     targetX: slotPos.x,
     targetY: slotPos.y,
+    path: [],
     facingX: 0,
     facingY: -1,
     phase: 'walking_to_counter',
     seatKind: wantsTakeaway ? 'takeaway' : 'table',
     counterSlot: openSlot,
     tableStationId: null,
-    order,
-    order2,
+    seatIndex: 0,
+    order: orderItems[0].item,
+    order2: orderItems[1]?.item ?? null,
     orderDone: false,
     order2Done: false,
+    orderItems,
+    companions,
+    tableItems: [],
     carriedItem: null,
     waitTime: 0,
+    maxWaitTime,
     enjoyTimer: 0,
     walkCycle: 0,
     outfitColor: appearance.outfit,
@@ -1665,6 +2113,7 @@ export function spawnCustomer(
     hasDog,
   };
 
+  assignRouteToTarget(state, customer, slotPos.x, slotPos.y);
   state.customers.push(customer);
 
   if (hasDog) {
@@ -1674,8 +2123,8 @@ export function spawnCustomer(
       id: dogId,
       ownerId: customer.id,
       name: dogLook.name,
-      x: startX + 34,
-      y: startY + 14,
+      x: startX + 36,
+      y: startY + 18,
       facingX: 0,
       facingY: -1,
       walkCycle: 0,
@@ -1707,44 +2156,76 @@ function stepCustomersAndDogs(state: GameState, dt: number): void {
   for (let i = state.customers.length - 1; i >= 0; i -= 1) {
     const c = state.customers[i];
     tickWarmth(c.carriedItem, dt);
+    for (const comp of c.companions) {
+      tickWarmth(comp.carriedItem, dt);
+    }
+
+    // Move companions smoothly along their obstacle-free waypoint paths whenever they aren't settled
+    if (c.phase !== 'enjoying') {
+      for (const comp of c.companions) {
+        const compReached = followWaypointPath(comp, CUSTOMER_PACING.walkSpeed * 1.03, dt);
+        if (compReached && c.phase === 'waiting_at_counter') {
+          comp.facingX = 0;
+          comp.facingY = -1;
+        }
+      }
+    } else {
+      // Companions finish stepping onto their picnic table benches if still arriving
+      const table = state.stations.find((s) => s.id === c.tableStationId);
+      const seats = table ? getPicnicTableSeats(table) : null;
+      for (const comp of c.companions) {
+        const compReached = followWaypointPath(comp, CUSTOMER_PACING.walkSpeed * 1.05, dt);
+        if (compReached && seats) {
+          const seat = seats[comp.seatIndex % 4];
+          comp.x = seat.x;
+          comp.y = seat.y;
+          comp.facingX = seat.facingX;
+          comp.facingY = seat.facingY;
+          comp.carriedItem = null;
+        }
+      }
+    }
 
     if (
       c.phase === 'walking_to_counter' ||
       c.phase === 'walking_to_table' ||
       c.phase === 'leaving'
     ) {
-      const dx = c.targetX - c.x;
-      const dy = c.targetY - c.y;
-      const dist = Math.hypot(dx, dy);
+      const arrived = followWaypointPath(c, CUSTOMER_PACING.walkSpeed, dt);
 
-      if (dist <= 6) {
-        c.x = c.targetX;
-        c.y = c.targetY;
+      if (arrived) {
         if (c.phase === 'walking_to_counter') {
           c.phase = 'waiting_at_counter';
           c.facingX = 0;
           c.facingY = -1;
         } else if (c.phase === 'walking_to_table') {
           c.phase = 'enjoying';
-          c.enjoyTimer = COZY_BONUSES.tableEnjoyDurationSec;
-          c.facingX = 0;
-          c.facingY = -1;
+          c.enjoyTimer = COZY_BONUSES.tableEnjoyDurationSec + ((c.id % 3) - 1) * 4;
           const table = state.stations.find((s) => s.id === c.tableStationId);
-          if (table && c.carriedItem) {
-            table.item = c.carriedItem;
+          if (table) {
+            const seats = getPicnicTableSeats(table);
+            const leaderSeat = seats[c.seatIndex % 4];
+            c.x = leaderSeat.x;
+            c.y = leaderSeat.y;
+            c.facingX = leaderSeat.facingX;
+            c.facingY = leaderSeat.facingY;
+            if (c.tableItems.length > 0) {
+              table.item = c.tableItems[0];
+            } else if (c.carriedItem) {
+              table.item = c.carriedItem;
+            }
             c.carriedItem = null;
           }
         } else {
-          state.customers.splice(i, 1);
-          continue;
+          // Wait until all leaving companions also clear the southern garden edge before despawning
+          const companionsCleared = c.companions.every(
+            (comp) => comp.path.length === 0 || comp.y >= WORLD_HEIGHT + 4,
+          );
+          if (companionsCleared) {
+            state.customers.splice(i, 1);
+            continue;
+          }
         }
-      } else {
-        const step = Math.min(dist, CUSTOMER_PACING.walkSpeed * dt);
-        c.facingX = dx / dist;
-        c.facingY = dy / dist;
-        c.x += c.facingX * step;
-        c.y += c.facingY * step;
-        c.walkCycle += dt * 8.5;
       }
       customerById.set(c.id, c);
       continue;
@@ -1752,15 +2233,22 @@ function stepCustomersAndDogs(state: GameState, dt: number): void {
 
     if (c.phase === 'waiting_at_counter') {
       c.waitTime += dt;
-      // Zero-Stress Polite Departure: after 75s waiting unserved, guest waves kindly & frees counter slot (zero anger/penalty!)
-      if (c.waitTime >= COZY_BONUSES.politeLeaveSec) {
+      // Zero-Stress Polite Departure: scales with party size (75s..135s), zero anger/penalty!
+      if (c.waitTime >= c.maxWaitTime) {
         c.counterSlot = null;
         c.politeDeparted = true;
         c.phase = 'leaving';
-        c.targetX = CUSTOMER_PACING.spawnX;
-        c.targetY = CUSTOMER_PACING.spawnY;
+        assignRouteToTarget(state, c, CUSTOMER_PACING.spawnX, CUSTOMER_PACING.spawnY);
+        for (let idx = 0; idx < c.companions.length; idx += 1) {
+          assignRouteToTarget(
+            state,
+            c.companions[idx],
+            CUSTOMER_PACING.spawnX + (idx - 0.5) * 32,
+            CUSTOMER_PACING.spawnY + 14,
+          );
+        }
         emitSound(state, 'polite_bye');
-        state.statusHint = `${c.name} waved warmly: "No worries, I'll swing by later!"`;
+        state.statusHint = `${c.partyLabel} waved warmly: "No worries, we'll swing by later!"`;
       }
       customerById.set(c.id, c);
       continue;
@@ -1770,29 +2258,44 @@ function stepCustomersAndDogs(state: GameState, dt: number): void {
       c.enjoyTimer -= dt;
       if (c.enjoyTimer <= 0) {
         const table = state.stations.find((s) => s.id === c.tableStationId);
+        const seats = table ? getPicnicTableSeats(table) : null;
         if (table) {
-          if (
-            c.order === 'espresso_cup' ||
-            c.order === 'latte_cup' ||
-            c.order2 === 'espresso_cup' ||
-            c.order2 === 'latte_cup'
-          ) {
-            table.item = { kind: 'empty_cup' };
-          } else {
-            table.item = null;
-          }
+          const hadDrink = c.orderItems.some(
+            (e) => e.item === 'espresso_cup' || e.item === 'latte_cup',
+          );
+          table.item = hadDrink ? { kind: 'empty_cup' } : null;
         }
+        c.tableItems = [];
         c.tableStationId = null;
         c.phase = 'leaving';
-        c.targetX = CUSTOMER_PACING.spawnX;
-        c.targetY = CUSTOMER_PACING.spawnY;
+
+        // Step cleanly off the picnic bench before routing out around all tables!
+        const leaderFacingY = seats ? seats[c.seatIndex % 4].facingY : -1;
+        assignRouteLeavingBench(
+          state,
+          c,
+          leaderFacingY,
+          CUSTOMER_PACING.spawnX,
+          CUSTOMER_PACING.spawnY,
+        );
+        for (let idx = 0; idx < c.companions.length; idx += 1) {
+          const comp = c.companions[idx];
+          const compFacingY = seats ? seats[comp.seatIndex % 4].facingY : -1;
+          assignRouteLeavingBench(
+            state,
+            comp,
+            compFacingY,
+            CUSTOMER_PACING.spawnX + (idx - 0.5) * 32,
+            CUSTOMER_PACING.spawnY + 14,
+          );
+        }
         emitSound(state, 'polite_bye');
       }
       customerById.set(c.id, c);
     }
   }
 
-  // Update Dog Companions
+  // Update Dog Companions (with obstacle collision resolution so dogs never walk through tables!)
   const dogBowl = state.stations.find((s) => s.kind === 'dog_bowl');
   for (let i = state.dogs.length - 1; i >= 0; i -= 1) {
     const dog = state.dogs[i];
@@ -1809,8 +2312,16 @@ function stepCustomersAndDogs(state: GameState, dt: number): void {
 
     let targetX = owner.x + 36;
     let targetY = owner.y + 18;
-    let headingToBowl = false;
+    if (owner.phase === 'enjoying' && owner.tableStationId) {
+      const table = state.stations.find((s) => s.id === owner.tableStationId);
+      if (table) {
+        // Nap cozily right beside the picnic table instead of inside it!
+        targetX = table.x + table.w + 22;
+        targetY = table.y + table.h * 0.5 + 8;
+      }
+    }
 
+    let headingToBowl = false;
     if (
       dogBowl &&
       dogBowl.isActive &&
@@ -1832,6 +2343,9 @@ function stepCustomersAndDogs(state: GameState, dt: number): void {
       dog.facingY = dy / dist;
       dog.x += dog.facingX * step;
       dog.y += dog.facingY * step;
+      const safe = resolveActorObstacles(dog.x, dog.y, 12, state);
+      dog.x = safe.x;
+      dog.y = safe.y;
       dog.walkCycle += dt * 11;
     } else if (headingToBowl && dogBowl) {
       dog.drankWater = true;
@@ -2026,6 +2540,7 @@ export function moveYardItem(
     station.x = nx;
     station.y = ny;
     station.actionPulse = 1;
+    repathMovingParties(state);
     if (!silent) {
       emitSound(state, 'place_decor');
       state.statusHint = `Moved ${station.label} to its new cozy spot!`;
@@ -2059,6 +2574,7 @@ export function moveYardItem(
     }
     prop.x = nx;
     prop.y = ny;
+    repathMovingParties(state);
     if (!silent) {
       emitSound(state, 'place_decor');
       state.statusHint = `Placed ${prop.label} in the yard!`;
@@ -2096,6 +2612,7 @@ export function buyUpgrade(state: GameState, upgradeId: UpgradeId): boolean {
 
   if (upgradeId === 'extra_table') {
     ensureExtraTableStation(state);
+    repathMovingParties(state);
   }
 
   emitSound(state, 'purchase');
@@ -2168,6 +2685,7 @@ export function buyYardProp(state: GameState, kind: YardPropKind): YardProp | nu
     h: def.h,
   };
   state.yardProps.push(prop);
+  repathMovingParties(state);
   emitSound(state, 'purchase');
   state.statusHint = `Added ${def.name} to your yard! Click Decorate Yard to move it anywhere.`;
   spawnParticle(
@@ -2322,6 +2840,7 @@ export function createInitialState(
     customers: [],
     dogs: [],
     nextCustomerId: 1,
+    nextTicketNumber: 1,
     nextDogId: 1,
     customerSpawnTimer: CUSTOMER_PACING.firstSpawnDelaySec,
     particles: [],

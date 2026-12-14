@@ -97,13 +97,46 @@ export type CustomerPhase =
 
 export type CustomerSeatKind = 'table' | 'takeaway';
 
-export interface CustomerState {
+export type PartyKind = 'solo' | 'couple' | 'family';
+
+export interface OrderEntry {
+  item: MenuItemKind;
+  done: boolean;
+}
+
+export interface PartyCompanion {
   id: number;
   name: string;
+  isChild: boolean;
   x: number;
   y: number;
   targetX: number;
   targetY: number;
+  facingX: number;
+  facingY: number;
+  walkCycle: number;
+  outfitColor: string;
+  hairColor: string;
+  skinColor: string;
+  seatIndex: number;
+  carriedItem: HeldItem | null;
+  path: Vec2[];
+}
+
+export interface CustomerState {
+  id: number;
+  /** Sequential ticket number (#1, #2...) for the Digital Order Board */
+  ticketNumber: number;
+  name: string;
+  partyKind: PartyKind;
+  /** Friendly group label (e.g. "Maya", "Noa & Omer", "Tamar's Family") */
+  partyLabel: string;
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  /** Obstacle-avoiding waypoint queue computed by A* pathfinding */
+  path: Vec2[];
   facingX: number;
   facingY: number;
   phase: CustomerPhase;
@@ -112,18 +145,28 @@ export interface CustomerState {
   counterSlot: number | null;
   /** Assigned picnic table station ID once seated / heading to sit */
   tableStationId: string | null;
-  /** Primary requested menu item */
+  /** Assigned bench seat index (0..3) at the picnic table */
+  seatIndex: number;
+  /** Primary requested menu item (synced with orderItems[0]) */
   order: MenuItemKind;
-  /** Optional second item for 2-player "Crumb & Cup Pairing Combo" orders */
+  /** Optional second item (synced with orderItems[1]) */
   order2: MenuItemKind | null;
-  /** True once `order` has been delivered (used for pairing combos) */
+  /** True once `order` has been delivered */
   orderDone: boolean;
-  /** True once `order2` has been delivered (used for pairing combos) */
+  /** True once `order2` has been delivered */
   order2Done: boolean;
-  /** Item physically carried in customer's hands (walking to table or leaving takeaway) */
+  /** Canonical list of 1–4 ordered items for solo, couple, or family parties */
+  orderItems: OrderEntry[];
+  /** Accompanying partner / family members (0 for solo, 1 for couple, 2–3 for family) */
+  companions: PartyCompanion[];
+  /** Items placed on the picnic table while the party enjoys their meal */
+  tableItems: HeldItem[];
+  /** Item physically carried in party leader's hands */
   carriedItem: HeldItem | null;
   /** Wait time in seconds — used for swift tip bonus & polite zero-stress departure */
   waitTime: number;
+  /** Total generous patience window before polite departure (scales with party order size) */
+  maxWaitTime: number;
   /** Remaining seconds enjoying their order at a picnic table */
   enjoyTimer: number;
   walkCycle: number;
@@ -229,6 +272,7 @@ export interface Particle {
 }
 
 export type UpgradeId =
+  | 'order_board'
   | 'faster_grinder'
   | 'bigger_oven'
   | 'extra_table'
@@ -337,6 +381,7 @@ export interface GameState {
   customers: CustomerState[];
   dogs: DogState[];
   nextCustomerId: number;
+  nextTicketNumber: number;
   nextDogId: number;
   customerSpawnTimer: number;
   particles: Particle[];

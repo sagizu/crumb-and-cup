@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { MenuItemKind } from './types';
+import type { MenuItemKind, OrderEntry, PartyKind } from './types';
 
 function createCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const canvas = document.createElement('canvas');
@@ -546,55 +546,122 @@ function drawCheckBadge(ctx: CanvasRenderingContext2D, cx: number, cy: number): 
   ctx.restore();
 }
 
-export function createComboBubbleTexture(
-  first: MenuItemKind,
-  second: MenuItemKind,
-  firstDone: boolean,
-  secondDone: boolean,
+export function createPartyOrderBubbleTexture(
+  partyKind: PartyKind,
+  items: readonly OrderEntry[],
 ): THREE.CanvasTexture {
-  const [canvas, ctx] = createCanvas(340, 224);
-  ctx.clearRect(0, 0, 340, 224);
+  const count = Math.max(2, Math.min(4, items.length));
+  const width = count === 2 ? 340 : count === 3 ? 426 : 510;
+  const height = 224;
+  const [canvas, ctx] = createCanvas(width, height);
+  ctx.clearRect(0, 0, width, height);
+
+  const borderColor =
+    partyKind === 'family'
+      ? '#4F846E'
+      : partyKind === 'couple'
+        ? '#C86D78'
+        : '#D97B59';
+  const badgeText =
+    partyKind === 'family'
+      ? 'FAMILY +8'
+      : partyKind === 'couple'
+        ? 'COUPLE +4'
+        : '★ COMBO +5';
 
   ctx.save();
   ctx.fillStyle = 'rgba(59, 42, 34, 0.16)';
-  drawRoundedBubble(ctx, 18, 20, 304, 168, 38);
+  drawRoundedBubble(ctx, 16, 20, width - 32, 168, 38);
   ctx.fill();
   ctx.restore();
 
   ctx.fillStyle = '#FFFBF2';
-  ctx.strokeStyle = '#D97B59';
+  ctx.strokeStyle = borderColor;
   ctx.lineWidth = 7;
-  drawRoundedBubble(ctx, 18, 12, 304, 168, 38);
+  drawRoundedBubble(ctx, 16, 12, width - 32, 168, 38);
   ctx.fill();
   ctx.stroke();
 
-  // Combo banner pill at top
-  ctx.fillStyle = '#D97B59';
+  // Party banner pill at top
+  const pillW = 152;
+  ctx.fillStyle = borderColor;
   ctx.beginPath();
-  ctx.roundRect(102, 22, 136, 28, 14);
+  ctx.roundRect((width - pillW) * 0.5, 22, pillW, 28, 14);
   ctx.fill();
   ctx.fillStyle = '#FFFBF2';
-  ctx.font = '700 17px Nunito, sans-serif';
+  ctx.font = '800 16px Nunito, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('★ COMBO +5', 170, 42);
+  ctx.fillText(badgeText, width * 0.5, 42);
 
-  // Left & Right icons
-  ctx.save();
-  if (firstDone) ctx.globalAlpha = 0.45;
-  drawMiniOrderIcon(ctx, first, 102, 106);
-  ctx.restore();
-  if (firstDone) drawCheckBadge(ctx, 128, 84);
+  // Evenly spaced item icons with green checkmarks for delivered items
+  const usableW = width - 96;
+  const step = count > 1 ? usableW / (count - 1) : 0;
+  const startX = count > 1 ? 48 : width * 0.5;
+  const iconScale = count >= 4 ? 0.86 : count === 3 ? 0.92 : 1.0;
 
-  ctx.fillStyle = '#C99A6B';
-  ctx.font = '700 32px Nunito, sans-serif';
+  for (let i = 0; i < count; i += 1) {
+    const entry = items[i];
+    if (!entry) continue;
+    const cx = startX + i * step;
+    const cy = 110;
+
+    ctx.save();
+    if (entry.done) ctx.globalAlpha = 0.42;
+    ctx.translate(cx, cy);
+    ctx.scale(iconScale, iconScale);
+    drawMiniOrderIcon(ctx, entry.item, 0, 0);
+    ctx.restore();
+
+    if (entry.done) {
+      drawCheckBadge(ctx, cx + 22, cy - 22);
+    }
+
+    if (i < count - 1 && count === 2) {
+      ctx.fillStyle = '#C99A6B';
+      ctx.font = '700 30px Nunito, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('+', width * 0.5, 118);
+    }
+  }
+
+  return finalizeTexture(canvas, 1, 1);
+}
+
+export function createOrderBoardScreenTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(256, 160);
+  // Warm slate screen with amber/mint cozy LED order lines
+  ctx.fillStyle = '#242A2E';
+  ctx.fillRect(0, 0, 256, 160);
+
+  ctx.fillStyle = '#D97B59';
+  ctx.fillRect(0, 0, 256, 34);
+  ctx.fillStyle = '#FFFBF2';
+  ctx.font = '800 18px Nunito, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('+', 170, 114);
+  ctx.fillText('ORDERS LIVE', 128, 24);
 
-  ctx.save();
-  if (secondDone) ctx.globalAlpha = 0.45;
-  drawMiniOrderIcon(ctx, second, 238, 106);
-  ctx.restore();
-  if (secondDone) drawCheckBadge(ctx, 264, 84);
+  const rows = [
+    { tag: '#1', color: '#8FD694', w: 150 },
+    { tag: '#2', color: '#F5C96B', w: 122 },
+    { tag: '#3', color: '#F2A384', w: 164 },
+  ];
+  for (let i = 0; i < rows.length; i += 1) {
+    const y = 50 + i * 34;
+    ctx.fillStyle = '#333C42';
+    ctx.beginPath();
+    ctx.roundRect(14, y, 228, 26, 7);
+    ctx.fill();
+
+    ctx.fillStyle = rows[i].color;
+    ctx.font = '800 15px Nunito, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(rows[i].tag, 24, y + 18);
+
+    ctx.fillStyle = 'rgba(255, 251, 242, 0.82)';
+    ctx.beginPath();
+    ctx.roundRect(58, y + 8, rows[i].w, 10, 5);
+    ctx.fill();
+  }
 
   return finalizeTexture(canvas, 1, 1);
 }

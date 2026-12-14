@@ -89,3 +89,18 @@
 | S5-6 | `code-reviewer` | Add Vite vendor `manualChunks` (`three`, `react`), extract `src/ui/StationPrompts.tsx`, and audit 60 FPS, disposal, and pure engine boundaries | Zero >500KB chunk warnings; clean `PASS` sign-off | DONE |
 | S5-7 | `playtester` | Blind live browser playtest (no reading `engine.ts`): verify station silhouettes, P1/P2 floating prompts, deterministic Croissant/Sourdough & Latte crafting, real customer serving, and file Friction & Fun Report | Zero P0/P1 usability or soft-lock blockers | DONE |
 | S5-8 | `qa-engineer` | Run `typecheck`, `test`, `build`, convert any playtester notes into regression tests, verify live screenshots, push and confirm CI green | All tests, screenshots, and GitHub Actions CI green | DONE |
+
+---
+
+## Sprint 6 — Lively Parties, Obstacle-Free Yard Pathing, True Picnic Seating & Digital Order Board (Milestone 6)
+**Goal:** Bring the café yard fully to life with obstacle-aware A* pathfinding around picnic tables/props, **Couples (2) & Families (3–4 with kids)** ordering matching multi-item orders, **true 4-seat picnic bench seating** (~30s relaxed stay for ~85% of guests), upgraded multi-item 3D counter bubbles, and a **Two-Tier Digital Order Board** shop upgrade (`50` coins) unlocking an Overcooked-style live Order Ticket Rail + 3D cart display + efficiency tip.
+
+| ID | Agent | Task | Definition of Done | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| S6-1 | `project-manager` | Define Sprint 6 scope & Definition of Done in `TASK_BOARD.md` | Sprint 6 tracked cleanly | DONE |
+| S6-2 | `game-designer` | Add `PartyKind` (`solo`/`couple`/`family`), `order_board` upgrade (`50` coins), realistic dine-in ratios (~85%), ~30s cozy table stay, 4-seat picnic bench coordinates, and party hospitality bonuses in `types.ts` & `config.ts` | Balanced zero-stress party & seating constants exported | DONE |
+| S6-3 | `game-developer` | Implement pure 2D grid A* navigation (`src/game/pathfinding.ts`) around tables/cart/props (re-pathing on Decor Move), couple & family party spawning/following/seating, multi-item order fulfillment (up to 4 items), and `order_board` bonus in `engine.ts` | Zero table-clipping; couples/families order, sit together on benches, and pass unit tests | DONE |
+| S6-4 | `ui-ux-artist` | Render party companions & shorter 3D kids, true seated bench poses + multi-cup tabletop placement, crisp 1–4 item 3D party order bubbles (`textures.ts`), 3D Digital Order Board screen on the cart, and top-left Overcooked-style `OrderTicketRail.tsx` with held-item P1/P2 matching highlights | Lively seated tables, clear party bubbles, and crisp Order Ticket Rail once purchased | DONE |
+| S6-5 | `code-reviewer` | Audit pathfinding performance, GPU disposal for companion/child rigs & party bubble textures, and pure engine separation | Clean `PASS` sign-off at 60 FPS | DONE |
+| S6-6 | `playtester` | Blind live browser playtest verifying guests walk around tables without clipping, couples & families sit together on benches, and purchasing the Digital Order Board unlocks the live Order Ticket Rail & 3D screen | Zero P0/P1 visual/UX issues | DONE |
+| S6-7 | `qa-engineer` | Run `typecheck`, `test`, `build`, verify live screenshots, push to GitHub, and confirm CI green | All tests, screenshots, and CI green | DONE |

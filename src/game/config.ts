@@ -84,16 +84,22 @@ export function getDailySpecialForDay(dayNumber: number): MenuItemKind {
 
 export const COZY_BONUSES = {
   /** Served within this window earns swift service tip + 1 Cozy Heart */
-  swiftServiceWindowSec: 35,
+  swiftServiceWindowSec: 38,
   swiftTipCoins: 3,
   warmPastryTipCoins: 4,
   dailySpecialCoins: 3,
   comboTipCoins: 5,
   comboBonusHearts: 2,
-  /** Generous relaxed patience window before a guest politely waves goodbye (zero anger/penalty!) */
+  coupleTipCoins: 4,
+  coupleBonusHearts: 1,
+  familyTipCoins: 8,
+  familyBonusHearts: 3,
+  orderBoardTipCoins: 1,
+  /** Generous base patience window before a solo guest politely waves goodbye (scales +20s per extra party item!) */
   politeLeaveSec: 75,
-  /** Customer enjoy time at a picnic table before leaving happily */
-  tableEnjoyDurationSec: 7.5,
+  extraItemPatienceSec: 20,
+  /** Customer enjoy time at a picnic table (~30s so the yard stays warmly bustling with seated guests!) */
+  tableEnjoyDurationSec: 30,
 } as const;
 
 export interface DayWaveConfig {
@@ -109,33 +115,33 @@ export const DAY_WAVES: Record<DayPeriod, DayWaveConfig> = {
   morning: {
     period: 'morning',
     label: 'Morning',
-    spawnIntervalSec: 10.5,
-    dogChance: 0.55,
-    takeawayChance: 0.3,
+    spawnIntervalSec: 11.0,
+    dogChance: 0.5,
+    takeawayChance: 0.22,
     menuPool: ['espresso_cup', 'latte_cup', 'croissant', 'espresso_cup', 'croissant'],
   },
   midday: {
     period: 'midday',
     label: 'Midday',
     spawnIntervalSec: 13.0,
-    dogChance: 0.35,
-    takeawayChance: 0.5,
+    dogChance: 0.4,
+    takeawayChance: 0.2,
     menuPool: ['sourdough_loaf', 'latte_cup', 'espresso_cup', 'sourdough_loaf', 'croissant'],
   },
   afternoon: {
     period: 'afternoon',
     label: 'Afternoon',
     spawnIntervalSec: 11.5,
-    dogChance: 0.45,
-    takeawayChance: 0.3,
+    dogChance: 0.48,
+    takeawayChance: 0.14,
     menuPool: ['latte_cup', 'croissant', 'latte_cup', 'croissant', 'sourdough_loaf'],
   },
   sunset: {
     period: 'sunset',
     label: 'Golden Hour',
     spawnIntervalSec: 12.5,
-    dogChance: 0.5,
-    takeawayChance: 0.35,
+    dogChance: 0.52,
+    takeawayChance: 0.15,
     menuPool: ['latte_cup', 'croissant', 'espresso_cup', 'sourdough_loaf'],
   },
 };
@@ -166,12 +172,49 @@ export const COUNTER_QUEUE_SLOTS: readonly Vec2[] = [
 
 export const CUSTOMER_PACING = {
   firstSpawnDelaySec: 2.0,
-  maxActiveCustomers: 5,
-  walkSpeed: 118,
-  dogSpeed: 148,
+  /** Up to 6 active parties (e.g. 3–4 seated around picnic tables + 2–3 ordering at counter) */
+  maxActiveCustomers: 6,
+  walkSpeed: 122,
+  dogSpeed: 150,
   spawnX: WORLD_WIDTH * 0.5,
   spawnY: WORLD_HEIGHT + 28,
 } as const;
+
+export interface PicnicSeatSlot {
+  x: number;
+  y: number;
+  facingX: number;
+  facingY: number;
+}
+
+/**
+ * 4 real wooden bench seats around any picnic table (2 on north bench facing south, 2 on south bench facing north).
+ * Bench Z offset matches renderer.ts (`sd * 0.42`), so seated guests sit directly on the wooden benches!
+ */
+export function getPicnicTableSeats(table: {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}): [PicnicSeatSlot, PicnicSeatSlot, PicnicSeatSlot, PicnicSeatSlot] {
+  const cx = table.x + table.w * 0.5;
+  const cy = table.y + table.h * 0.5;
+  const dx = table.w * 0.24;
+  const dy = table.h * 0.43;
+  return [
+    { x: cx - dx, y: cy - dy, facingX: 0, facingY: 1 }, // Seat 0: North-Left
+    { x: cx - dx, y: cy + dy, facingX: 0, facingY: -1 }, // Seat 1: South-Left (faces partner!)
+    { x: cx + dx, y: cy - dy, facingX: 0, facingY: 1 }, // Seat 2: North-Right
+    { x: cx + dx, y: cy + dy, facingX: 0, facingY: -1 }, // Seat 3: South-Right
+  ];
+}
+
+export const CHILD_APPEARANCES = [
+  { name: 'Liam', outfit: '#F0B65E', hair: '#5A3A28', skin: '#F6D5B8' },
+  { name: 'Alma', outfit: '#E48996', hair: '#3B2820', skin: '#F4CEAE' },
+  { name: 'Ori', outfit: '#79B4A9', hair: '#4A3123', skin: '#ECC4A0' },
+  { name: 'Ella', outfit: '#B58ECC', hair: '#6A442E', skin: '#F7DDC4' },
+] as const;
 
 export const CUSTOMER_APPEARANCES = [
   { name: 'Noa', outfit: '#E0A458', hair: '#4A3123', skin: '#F6D3B4' },
@@ -443,6 +486,15 @@ export interface UpgradeDefinition {
 }
 
 export const UPGRADE_CATALOG: readonly UpgradeDefinition[] = [
+  {
+    id: 'order_board',
+    name: 'Digital Order Board',
+    icon: '📟',
+    price: 50,
+    description:
+      'Mounts an Overcooked-style live Order Ticket Rail & 3D cart screen highlighting held matches (+1 coin per order).',
+    category: 'equipment',
+  },
   {
     id: 'faster_grinder',
     name: 'Precision Burr Grinder',
