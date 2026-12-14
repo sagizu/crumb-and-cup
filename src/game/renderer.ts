@@ -14,7 +14,6 @@ import {
   createGravelTexture,
   createOrderBoardScreenTexture,
   createOrderBubbleTexture,
-  createPartyOrderBubbleTexture,
   createPoliteByeBubbleTexture,
   createProgressRingTexture,
   createSignTexture,
@@ -29,9 +28,7 @@ import type {
   HeldItem,
   ItemKind,
   MenuItemKind,
-  OrderEntry,
   PartyCompanion,
-  PartyKind,
   PlayerState,
   StationState,
   Vec2,
@@ -213,7 +210,6 @@ export class CrumbAndCupRenderer {
   private openSignTexClosed: THREE.CanvasTexture;
   private gaugeDialTex: THREE.CanvasTexture;
   private politeByeTex: THREE.CanvasTexture;
-  private readonly partyBubbleCache = new Map<string, THREE.CanvasTexture>();
   private readonly orderBubbleTextures: Record<MenuItemKind | 'happy', THREE.CanvasTexture>;
   private readonly projectVec = new THREE.Vector3();
   private readonly projectScreenOut: Vec2 = { x: 0, y: 0 };
@@ -2142,42 +2138,6 @@ export class CrumbAndCupRenderer {
     return this.projectScreenOut;
   }
 
-  private getPartyBubbleTexture(
-    partyKind: PartyKind,
-    items: readonly OrderEntry[],
-  ): THREE.CanvasTexture {
-    let key: string = partyKind;
-    for (let i = 0; i < items.length; i += 1) {
-      key += `|${items[i].item}:${items[i].done ? 1 : 0}`;
-    }
-    const existing = this.partyBubbleCache.get(key);
-    if (existing) {
-      // Refresh true LRU recency
-      this.partyBubbleCache.delete(key);
-      this.partyBubbleCache.set(key, existing);
-      return existing;
-    }
-    if (this.partyBubbleCache.size >= 64) {
-      for (const candidateKey of this.partyBubbleCache.keys()) {
-        let inUse = false;
-        for (const rig of this.customerRigs.values()) {
-          if (rig.currentBubbleKey === candidateKey) {
-            inUse = true;
-            break;
-          }
-        }
-        if (!inUse) {
-          this.partyBubbleCache.get(candidateKey)?.dispose();
-          this.partyBubbleCache.delete(candidateKey);
-          break;
-        }
-      }
-    }
-    const tex = createPartyOrderBubbleTexture(partyKind, items);
-    this.partyBubbleCache.set(key, tex);
-    return tex;
-  }
-
   private buildPlayers(players: readonly [PlayerState, PlayerState]): void {
     const skinMat = this.trackMat(
       new THREE.MeshStandardMaterial({ color: '#F6D3B4', roughness: 0.65 }),
@@ -3101,32 +3061,8 @@ export class CrumbAndCupRenderer {
       this.syncItemMesh(rig, customer.carriedItem);
 
       if (customer.phase === 'waiting_at_counter') {
-        rig.bubbleSprite.visible = true;
-        rig.bubbleSprite.position.y = 2.46 + Math.sin(t * 3 + customer.id) * 0.08;
-        if (customer.orderItems.length >= 2) {
-          const itemCount = Math.min(4, customer.orderItems.length);
-          let partyKey: string = customer.partyKind;
-          for (let k = 0; k < customer.orderItems.length; k += 1) {
-            partyKey += `|${customer.orderItems[k].item}:${customer.orderItems[k].done ? 1 : 0}`;
-          }
-          const scaleW = itemCount === 2 ? 2.15 : itemCount === 3 ? 2.68 : 3.15;
-          rig.bubbleSprite.scale.set(scaleW, 1.45, 1);
-          if (rig.currentBubbleKey !== partyKey) {
-            rig.bubbleMat.map = this.getPartyBubbleTexture(
-              customer.partyKind,
-              customer.orderItems,
-            );
-            rig.bubbleMat.needsUpdate = true;
-            rig.currentBubbleKey = partyKey;
-          }
-        } else {
-          rig.bubbleSprite.scale.set(1.65, 1.45, 1);
-          if (rig.currentBubbleKey !== customer.order) {
-            rig.bubbleMat.map = this.orderBubbleTextures[customer.order];
-            rig.bubbleMat.needsUpdate = true;
-            rig.currentBubbleKey = customer.order;
-          }
-        }
+        // Counter order bubbles are rendered as razor-sharp DOM overlays in CustomerOrderBubbles.tsx!
+        rig.bubbleSprite.visible = false;
       } else if (customer.phase === 'enjoying') {
         rig.bubbleSprite.visible = true;
         rig.bubbleSprite.scale.set(1.42, 1.25, 1);
@@ -3317,10 +3253,6 @@ export class CrumbAndCupRenderer {
     for (const id of [...this.companionRigs.keys()]) {
       this.removeCompanionRig(id);
     }
-    for (const tex of this.partyBubbleCache.values()) {
-      tex.dispose();
-    }
-    this.partyBubbleCache.clear();
     for (const id of [...this.dogRigs.keys()]) {
       this.removeDogRig(id);
     }

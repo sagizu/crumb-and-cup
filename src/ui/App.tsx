@@ -38,11 +38,16 @@ import type {
   GameState,
   ItemKind,
   MenuItemKind,
+  PlayerStationPrompt,
   UpgradeId,
   YardPropKind,
 } from '../game/types';
+import {
+  CustomerOrderBubbles,
+  type ProjectedOrderBubble,
+} from './CustomerOrderBubbles';
 import { OrderTicketRail } from './OrderTicketRail';
-import { StationPrompts, type ProjectedPrompt } from './StationPrompts';
+import { StationPrompts } from './StationPrompts';
 import './App.css';
 
 interface HudSnapshot {
@@ -122,7 +127,10 @@ export function App() {
   const [modal, setModal] = useState<ActiveModal>('none');
   const [endDayTab, setEndDayTab] = useState<EndDayTab>('summary');
   const [confirmReset, setConfirmReset] = useState(false);
-  const [projectedPrompts, setProjectedPrompts] = useState<ProjectedPrompt[]>([]);
+  const [playerPrompts, setPlayerPrompts] = useState<
+    [PlayerStationPrompt | null, PlayerStationPrompt | null]
+  >([null, null]);
+  const [orderBubbles, setOrderBubbles] = useState<ProjectedOrderBubble[]>([]);
   const [orderTickets, setOrderTickets] = useState<OrderTicketSnapshot[]>([]);
   const [heldKinds, setHeldKinds] = useState<[ItemKind | null, ItemKind | null]>([
     null,
@@ -200,6 +208,7 @@ export function App() {
     let hudTimer = 0;
     let wasDayEnded = stateRef.current.dayEnded;
     let lastPromptSig = '';
+    let lastBubbleSig = '';
     let lastTicketSig = '';
     const initialHint = stateRef.current.statusHint;
 
@@ -229,21 +238,41 @@ export function App() {
       if (hudTimer >= 0.08) {
         hudTimer = 0;
 
-        // Project player-specific contextual action prompts onto screen coordinates
-        const nextPrompts: ProjectedPrompt[] = [];
-        let promptSig = '';
-        for (const pIdx of [0, 1] as const) {
-          const prompt = getPlayerPrompt(state, pIdx);
-          if (!prompt) continue;
-          const screen = renderer.projectToScreen(prompt.worldX, prompt.worldY, 2.35);
-          const sx = Math.round(screen.x);
-          const sy = Math.round(screen.y);
-          nextPrompts.push({ prompt, screenX: sx, screenY: sy });
-          promptSig += `${prompt.playerId}:${prompt.inputMode}:${prompt.stationId ?? ''}:${prompt.dogId ?? ''}:${prompt.subtitle ?? ''}:${sx},${sy}:${prompt.actions.map((a) => `${a.slot}=${a.label}`).join(',')}|`;
-        }
+        // Docked P1 (bottom-left) & P2 (bottom-right) contextual action cards — never obscure characters!
+        const p1Prompt = getPlayerPrompt(state, 0);
+        const p2Prompt = getPlayerPrompt(state, 1);
+        const serializePrompt = (p: PlayerStationPrompt | null) =>
+          p
+            ? `${p.playerId}:${p.inputMode}:${p.stationId ?? ''}:${p.dogId ?? ''}:${p.subtitle ?? ''}:${p.actions.map((a) => `${a.slot}=${a.label}`).join(',')}`
+            : 'none';
+        const promptSig = `${serializePrompt(p1Prompt)}|${serializePrompt(p2Prompt)}`;
         if (promptSig !== lastPromptSig) {
           lastPromptSig = promptSig;
-          setProjectedPrompts(nextPrompts);
+          setPlayerPrompts([p1Prompt, p2Prompt]);
+        }
+
+        // Razor-sharp HTML/CSS order bubbles projected cleanly below waiting counter customers (over the open patio, never hiding players!)
+        const nextBubbles: ProjectedOrderBubble[] = [];
+        let bubbleSig = '';
+        for (const c of state.customers) {
+          if (c.phase !== 'waiting_at_counter') continue;
+          const yOffset = c.companions.length > 0 ? 56 : 32;
+          const screen = renderer.projectToScreen(c.x, c.y + yOffset, 0);
+          const sx = Math.round(screen.x);
+          const sy = Math.round(screen.y);
+          nextBubbles.push({
+            customerId: c.id,
+            partyKind: c.partyKind,
+            partyLabel: c.partyLabel,
+            items: c.orderItems.map((e) => ({ ...e })),
+            screenX: sx,
+            screenY: sy,
+          });
+          bubbleSig += `${c.id}:${sx},${sy}:${c.orderItems.map((e) => `${e.item}${e.done ? 1 : 0}`).join(',')}|`;
+        }
+        if (bubbleSig !== lastBubbleSig) {
+          lastBubbleSig = bubbleSig;
+          setOrderBubbles(nextBubbles);
         }
 
         // Update Digital Order Board tickets & live held-item matching when unlocked
@@ -485,11 +514,16 @@ export function App() {
         onPointerLeave={handleCanvasPointerUp}
       />
 
-      {/* Live 3D-Projected Player-Aware Contextual Action Prompts */}
+      {/* Razor-Sharp HTML/CSS Customer Order Bubbles above the Serving Counter */}
+      {modal === 'none' && !hud.dayEnded && !hud.decorMode && (
+        <CustomerOrderBubbles bubbles={orderBubbles} />
+      )}
+
+      {/* Bottom-Corner Docked Contextual Action Prompts (P1 bottom-left, P2 bottom-right — zero overlap with characters!) */}
       {modal === 'none' && !hud.dayEnded && !hud.decorMode && (
         <StationPrompts
-          prompts={projectedPrompts}
-          orderBoardActive={hud.purchasedUpgrades.includes('order_board')}
+          p1Prompt={playerPrompts[0]}
+          p2Prompt={playerPrompts[1]}
         />
       )}
 

@@ -405,36 +405,145 @@
   border-color: rgba(217, 123, 89, 0.42);
 }
 
-/* 3D-Projected Floating Contextual Station Action Prompts */
-.prompt-layer {
+/* Bottom-Corner Docked Contextual Action Prompts (P1 bottom-left, P2 bottom-right — never hides characters!) */
+.prompt-dock-layer {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 10;
-  overflow: hidden;
+  z-index: 11;
 }
 
-.station-prompt-card {
+.station-prompt-dock {
   position: absolute;
-  transform: translate(-50%, -100%);
-  min-width: 142px;
-  max-width: 204px;
-  padding: 5px 8px 6px;
-  border-radius: 12px;
+  bottom: 14px;
+  min-width: 174px;
+  max-width: 244px;
+  padding: 7px 10px 8px;
+  border-radius: 14px;
   background: rgba(255, 251, 242, 0.94);
   backdrop-filter: blur(8px);
   border: 2px solid #3b2a22;
-  box-shadow: 0 8px 20px rgba(34, 22, 14, 0.2);
+  box-shadow: 0 8px 22px rgba(34, 22, 14, 0.2);
   color: #3b2a22;
-  transition: left 0.08s linear, top 0.08s linear;
 }
 
-.station-prompt-card.p1 {
+.station-prompt-dock.p1 {
+  left: 14px;
   border-color: #d97b59;
 }
 
-.station-prompt-card.p2 {
+.station-prompt-dock.p2 {
+  right: 14px;
   border-color: #5e8c7a;
+}
+
+/* Razor-Sharp Projected Customer Order Bubbles above the Serving Counter */
+.order-bubble-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9;
+  overflow: hidden;
+}
+
+.customer-order-bubble {
+  position: absolute;
+  transform: translate(-50%, 0);
+  background: rgba(255, 251, 242, 0.96);
+  border: 2px solid #3b2a22;
+  border-radius: 12px;
+  padding: 4px 6px 5px;
+  box-shadow: 0 6px 16px rgba(34, 22, 14, 0.22);
+  color: #3b2a22;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.customer-order-bubble.party-couple {
+  border-color: #c86d78;
+}
+
+.customer-order-bubble.party-family {
+  border-color: #4f846e;
+}
+
+.bubble-party-tag {
+  font-family: 'Fredoka', 'Nunito', sans-serif;
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #d97b59;
+  color: #fffbf2;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+
+.bubble-party-tag.party-couple {
+  background: #c86d78;
+}
+
+.bubble-party-tag.party-family {
+  background: #4f846e;
+}
+
+.bubble-items-list {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 3px;
+}
+
+.bubble-items-list:has(> :only-child) {
+  grid-template-columns: auto;
+}
+
+.bubble-item-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 5px;
+  border-radius: 7px;
+  background: #faf3e8;
+  border: 1px solid rgba(59, 42, 34, 0.14);
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  line-height: 1.15;
+}
+
+.bubble-item-row.done {
+  opacity: 0.45;
+  text-decoration: line-through;
+  background: #e6f2e4;
+}
+
+.bubble-item-icon {
+  font-size: 13px;
+  line-height: 1;
+}
+
+.bubble-item-label {
+  letter-spacing: -0.1px;
+}
+
+.bubble-check {
+  color: #2f7a4c;
+  font-weight: 900;
+}
+
+.bubble-pointer {
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  width: 9px;
+  height: 9px;
+  background: #fffbf2;
+  border-left: 2px solid #3b2a22;
+  border-top: 2px solid #3b2a22;
+  border-color: inherit;
+  transform: translateX(-50%) rotate(45deg);
 }
 
 .prompt-header {
