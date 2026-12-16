@@ -1,9 +1,11 @@
+import { COZY_BONUSES } from '../game/config';
 import type { MenuItemKind, OrderEntry, PartyKind } from '../game/types';
 
 export interface ProjectedOrderBubble {
   customerId: number;
   partyKind: PartyKind;
   partyLabel: string;
+  isVip?: boolean;
   items: readonly OrderEntry[];
   screenX: number;
   screenY: number;
@@ -12,21 +14,32 @@ export interface ProjectedOrderBubble {
 const SHORT_ITEM_LABEL: Record<MenuItemKind, string> = {
   espresso_cup: 'Espresso',
   latte_cup: 'Latte',
+  iced_latte: 'Iced Latte',
+  iced_matcha: 'Iced Matcha',
   croissant: 'Croissant',
   sourdough_loaf: 'Sourdough',
+  avocado_toast: 'Avo Toast',
 };
 
 const ITEM_ICON: Record<MenuItemKind, string> = {
   espresso_cup: '☕',
   latte_cup: '🥛',
+  iced_latte: '🧊',
+  iced_matcha: '🍵',
   croissant: '🥐',
   sourdough_loaf: '🍞',
+  avocado_toast: '🥑',
 };
 
-function getPartyTag(partyKind: PartyKind, count: number): string | null {
-  if (partyKind === 'family') return '👨‍👩‍👧 Family +8';
-  if (partyKind === 'couple') return '💕 Couple +4';
-  if (count >= 2) return '★ Combo +5';
+function getPartyTag(
+  partyKind: PartyKind,
+  count: number,
+  isVip?: boolean,
+): string | null {
+  if (isVip) return `⭐ VIP Critic +${COZY_BONUSES.vipTipCoins}`;
+  if (partyKind === 'family') return `👨‍👩‍👧 Family +${COZY_BONUSES.familyTipCoins}`;
+  if (partyKind === 'couple') return `💕 Couple +${COZY_BONUSES.coupleTipCoins}`;
+  if (count >= 2) return `★ Combo +${COZY_BONUSES.comboTipCoins}`;
   return null;
 }
 
@@ -77,11 +90,15 @@ export function CustomerOrderBubbles({ bubbles }: CustomerOrderBubblesProps) {
   return (
     <div className="order-bubble-layer" aria-label="Customer Orders">
       {sorted.map((bubble) => {
-        const partyTag = getPartyTag(bubble.partyKind, bubble.items.length);
+        const partyTag = getPartyTag(
+          bubble.partyKind,
+          bubble.items.length,
+          bubble.isVip,
+        );
         return (
           <div
             key={bubble.customerId}
-            className={`customer-order-bubble party-${bubble.partyKind}`}
+            className={`customer-order-bubble party-${bubble.partyKind}${bubble.isVip ? ' vip-critic' : ''}`}
             style={{
               left: `${Math.round(bubble.x)}px`,
               top: `${Math.round(bubble.y)}px`,
@@ -89,7 +106,9 @@ export function CustomerOrderBubbles({ bubbles }: CustomerOrderBubblesProps) {
           >
             <div className="bubble-pointer" aria-hidden="true" />
             {partyTag && (
-              <div className={`bubble-party-tag party-${bubble.partyKind}`}>
+              <div
+                className={`bubble-party-tag party-${bubble.partyKind}${bubble.isVip ? ' vip-critic' : ''}`}
+              >
                 {partyTag}
               </div>
             )}

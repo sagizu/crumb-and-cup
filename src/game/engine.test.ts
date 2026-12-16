@@ -10,6 +10,7 @@ import {
   GARLAND_ON_MINUTES,
   MENU_PRICES,
   PROCESS_TIMES,
+  SWEET_SPOT,
   WARM_PASTRY_DURATION,
   YARD_BOUNDS,
   formatClockTime,
@@ -38,6 +39,7 @@ import {
   stepGame,
 } from './engine';
 import { findYardPath } from './pathfinding';
+import { sanitizeSettings } from './save';
 import type { GameState, InputSnapshot, PlayerState, StationState } from './types';
 
 function emptyInput(): InputSnapshot {
@@ -79,12 +81,14 @@ describe('Crumb & Cup — Engine & Sprint 5 Overcooked × Leafy Corner', () => {
   it('initializes at 07:00 with merged Espresso & Steam Bar, Compost Bin, and Daily Special', () => {
     const state = createInitialState();
     expect(state.settings.dayDurationSeconds).toBe(DEFAULT_DAY_DURATION);
-    expect(DAY_DURATION_OPTIONS).toEqual([480, 600, 720]);
+    expect(DAY_DURATION_OPTIONS).toEqual([210, 300, 480]);
     expect(state.dayTimeMinutes).toBe(DAY_START_MINUTES);
     expect(formatClockTime(state.dayTimeMinutes)).toBe('07:00');
     expect(state.garlandsOn).toBe(false);
     expect(state.dailySpecial).toBe('croissant');
     expect(state.stations.some((s) => s.id === 'espresso')).toBe(true);
+    expect(state.stations.some((s) => s.id === 'cold_bar')).toBe(true);
+    expect(state.stations.some((s) => s.id === 'prep_board')).toBe(true);
     expect(state.stations.some((s) => s.id === 'compost')).toBe(true);
     expect(state.stations.some((s) => s.id === 'frother')).toBe(false);
   });
@@ -291,7 +295,7 @@ describe('Crumb & Cup — Engine & Sprint 5 Overcooked × Leafy Corner', () => {
 
     startNextDay(state);
     expect(state.dayNumber).toBe(2);
-    expect(state.dailySpecial).toBe('latte_cup');
+    expect(state.dailySpecial).toBe('iced_latte');
     expect(state.dayTimeMinutes).toBe(DAY_START_MINUTES);
     expect(state.garlandsOn).toBe(false);
   });
@@ -301,7 +305,7 @@ describe('Crumb & Cup — Engine & Sprint 5 Overcooked × Leafy Corner', () => {
     state.isOpen = false;
     state.coins = 1200;
     state.dayNumber = 3;
-    setDayDuration(state, 600);
+    setDayDuration(state, 300);
 
     const guest = spawnCustomer(state, 'sourdough_loaf', 'takeaway', true, null)!;
     const dog = state.dogs[0];
@@ -345,7 +349,7 @@ describe('Crumb & Cup — Engine & Sprint 5 Overcooked × Leafy Corner', () => {
     const snapshot = serializeSaveState(state);
     const reloaded = createInitialState({ savedData: snapshot });
     expect(reloaded.dayNumber).toBe(3);
-    expect(reloaded.settings.dayDurationSeconds).toBe(600);
+    expect(reloaded.settings.dayDurationSeconds).toBe(300);
     expect(reloaded.stations.find((s) => s.id === 'table_1')!.x).toBe(table1.x);
     expect(reloaded.stations.some((s) => s.id === 'table_4')).toBe(true);
 
@@ -651,5 +655,166 @@ describe('Crumb & Cup — Engine & Sprint 5 Overcooked × Leafy Corner', () => {
     advanceTime(state, 24);
     expect(table1.item).toBeNull();
     expect(state.cleanTrays).toBe(4);
+  });
+
+  it('supports Cold & Matcha Bar, Brunch Cutting Board (x2 Avocado Toast), Sweet Spot Perfect bonus, VIP Critic & Spills', () => {
+    const state = createInitialState({ startHour: 12.48 }); // Just before 12:30 VIP Critic!
+    const coldBar = state.stations.find((s) => s.id === 'cold_bar')!;
+    const prepBoard = state.stations.find((s) => s.id === 'prep_board')!;
+    const counter = state.stations.find((s) => s.id === 'counter')!;
+    counter.item = null;
+    const p1 = state.players[0];
+
+    // 1. Cold & Matcha Bar: whisk Iced Matcha (F) + pull early inside Sweet Spot (68%–96%) for ★ Perfect!
+    p1.x = coldBar.x + coldBar.w * 0.5;
+    p1.y = coldBar.y - 22;
+    p1.facingX = 0;
+    p1.facingY = 1;
+    const whiskIn = emptyInput();
+    whiskIn.p1.secondaryActionPressed = true;
+    stepGame(state, whiskIn, 0.016);
+    expect(coldBar.processingOutput).toBe('iced_matcha');
+
+    // Advance into the golden Sweet Spot window
+    const sweetTime = PROCESS_TIMES.whiskMatcha * ((SWEET_SPOT.min + SWEET_SPOT.max) * 0.5);
+    advanceTime(state, sweetTime);
+    expect(coldBar.progress).toBeGreaterThanOrEqual(SWEET_SPOT.min);
+    expect(coldBar.progress).toBeLessThanOrEqual(SWEET_SPOT.max);
+
+    const sweetPrompt = getPlayerPrompt(state, 0);
+    expect(sweetPrompt?.actions.some((a) => a.label.includes('Perfect'))).toBe(true);
+
+    // Pull Perfect early!
+    const pullPerfect = emptyInput();
+    pullPerfect.p1.pickupPressed = true;
+    stepGame(state, pullPerfect, 0.016);
+    expect(coldBar.item?.kind).toBe('iced_matcha');
+    expect(coldBar.item?.perfect).toBe(true);
+
+    // Pick up ★ Perfect Iced Matcha
+    const takeMatcha = emptyInput();
+    takeMatcha.p1.pickupPressed = true;
+    stepGame(state, takeMatcha, 0.016);
+    expect(p1.heldItem?.kind).toBe('iced_matcha');
+    expect(p1.heldItem?.perfect).toBe(true);
+
+    // 2. Cold & Matcha Bar: Iced Latte by pouring Espresso over ice
+    p1.heldItem = { kind: 'espresso_cup', warm: true };
+    const pourIced = emptyInput();
+    pourIced.p1.pickupPressed = true;
+    stepGame(state, pourIced, 0.016);
+    advanceTime(state, PROCESS_TIMES.icedLatte + 0.1);
+    expect(coldBar.item?.kind).toBe('iced_latte');
+    coldBar.item = null;
+
+    // 3. Brunch Cutting Board: Sourdough Loaf -> 2x Avocado Toast via extraSlices!
+    p1.x = prepBoard.x + prepBoard.w * 0.5;
+    p1.y = prepBoard.y - 22;
+    p1.facingX = 0;
+    p1.facingY = 1;
+    p1.heldItem = { kind: 'sourdough_loaf', warm: true };
+    const startSlice = emptyInput();
+    startSlice.p1.actionPressed = true;
+    stepGame(state, startSlice, 0.016);
+    advanceTime(state, PROCESS_TIMES.sliceAvoToast + 0.1);
+    expect(prepBoard.item?.kind).toBe('avocado_toast');
+    expect(prepBoard.extraSlices).toBe(1);
+
+    // First pickup yields toast #1 while toast #2 stays on the board!
+    const takeToast1 = emptyInput();
+    takeToast1.p1.pickupPressed = true;
+    stepGame(state, takeToast1, 0.016);
+    expect(p1.heldItem?.kind).toBe('avocado_toast');
+    expect(prepBoard.item?.kind).toBe('avocado_toast');
+    expect(prepBoard.extraSlices).toBe(0);
+
+    // 4. VIP Coffee Critic arrives at 12:30 -> serve full tasting order for +25c, +4♥ & 5-star review!
+    advanceTime(state, 5);
+    const vip = state.customers.find((c) => c.isVip);
+    expect(vip).toBeDefined();
+    expect(state.vipVisitedToday).toBe(true);
+    vip!.x = vip!.targetX;
+    vip!.y = vip!.targetY;
+    vip!.path = [];
+    vip!.phase = 'waiting_at_counter';
+
+    const coinsBeforeVip = state.coins;
+    const heartsBeforeVip = state.cozyHearts;
+    p1.x = counter.x + counter.w * 0.5;
+    p1.y = counter.y - 24;
+    p1.facingX = 0;
+    p1.facingY = 1;
+    for (const entry of vip!.orderItems) {
+      p1.heldItem = { kind: entry.item, perfect: true };
+      const serveVip = emptyInput();
+      serveVip.p1.pickupPressed = true;
+      stepGame(state, serveVip, 0.016);
+    }
+    expect(state.criticReview).not.toBeNull();
+    expect(state.cozyHearts).toBeGreaterThanOrEqual(
+      heartsBeforeVip + COZY_BONUSES.vipBonusHearts,
+    );
+    expect(state.coins).toBeGreaterThanOrEqual(
+      coinsBeforeVip + COZY_BONUSES.vipTipCoins + SWEET_SPOT.bonusCoins * 2,
+    );
+
+    // 5. Coffee Spill: slows player slightly when walking through & wipes cleanly with Action 1 (+3c, +1♥)
+    state.spills.push({ id: 99, x: 540, y: 500, radius: 34 });
+    p1.heldItem = null;
+    p1.x = 540;
+    p1.y = 500;
+    stepGame(state, emptyInput(), 0.016);
+    expect(p1.highlightedSpillId).toBe(99);
+    const spillPrompt = getPlayerPrompt(state, 0);
+    expect(spillPrompt?.title).toContain('Spill');
+
+    const coinsBeforeSpill = state.coins;
+    const heartsBeforeSpill = state.cozyHearts;
+    const wipeIn = emptyInput();
+    wipeIn.p1.actionPressed = true;
+    stepGame(state, wipeIn, 0.016);
+    expect(state.spills.length).toBe(0);
+    expect(state.coins).toBe(coinsBeforeSpill + COZY_BONUSES.spillCleanCoins);
+    expect(state.cozyHearts).toBe(heartsBeforeSpill + 1);
+
+    // 6. Stone Oven & Display Case preserve ★ Perfect flag from Sweet Spot dough + startNextDay cleanup + legacy save migration
+    const oven = state.stations.find((s) => s.id === 'stone_oven')!;
+    const display = state.stations.find((s) => s.id === 'display_case')!;
+    display.displayStock = [];
+    oven.item = null;
+    p1.heldItem = { kind: 'croissant_tray_raw', perfect: true };
+    faceStation(p1, oven);
+    const loadPerfectTray = emptyInput();
+    loadPerfectTray.p1.pickupPressed = true;
+    stepGame(state, loadPerfectTray, 0.016);
+    advanceTime(state, PROCESS_TIMES.bakeCroissants + 0.1);
+    const bakedTray = state.stations.find((s) => s.id === 'stone_oven')!.item;
+    expect(bakedTray?.kind).toBe('croissant_tray_baked');
+    expect(bakedTray?.perfect).toBe(true);
+
+    const pickPerfectBaked = emptyInput();
+    pickPerfectBaked.p1.pickupPressed = true;
+    stepGame(state, pickPerfectBaked, 0.016);
+    p1.x = display.x + display.w * 0.5;
+    p1.y = display.y - 24;
+    p1.facingX = 0;
+    p1.facingY = 1;
+    const stockPerfect = emptyInput();
+    stockPerfect.p1.pickupPressed = true;
+    stepGame(state, stockPerfect, 0.016);
+    expect(display.displayStock[0]?.perfect).toBe(true);
+
+    // startNextDay resets all daily event flags & spills cleanly
+    state.spills.push({ id: 100, x: 520, y: 258, radius: 34 });
+    state.cyclistWaveTriggered = true;
+    startNextDay(state);
+    expect(state.spills.length).toBe(0);
+    expect(state.vipVisitedToday).toBe(false);
+    expect(state.cyclistWaveTriggered).toBe(false);
+    expect(state.criticReview).toBeNull();
+
+    // Legacy 600s / 720s save settings migrate cleanly to 300s / 480s
+    expect(sanitizeSettings({ dayDurationSeconds: 600 }).dayDurationSeconds).toBe(300);
+    expect(sanitizeSettings({ dayDurationSeconds: 720 }).dayDurationSeconds).toBe(480);
   });
 });

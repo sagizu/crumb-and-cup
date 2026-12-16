@@ -22,18 +22,20 @@ export const YARD_BOUNDS = {
   maxY: WORLD_HEIGHT - 52,
 } as const;
 
-export const DAY_DURATION_OPTIONS: readonly DayDurationSeconds[] = [480, 600, 720] as const;
-export const DEFAULT_DAY_DURATION: DayDurationSeconds = 480;
+export const DAY_DURATION_OPTIONS: readonly DayDurationSeconds[] = [210, 300, 480] as const;
+export const DEFAULT_DAY_DURATION: DayDurationSeconds = 210;
 
 export const DAY_START_MINUTES = 7 * 60; // 07:00 (420)
 export const DAY_END_MINUTES = 19 * 60; // 19:00 (1140)
 export const DAY_TOTAL_MINUTES = DAY_END_MINUTES - DAY_START_MINUTES; // 720 in-game minutes
 export const GARLAND_ON_MINUTES = 17 * 60 + 30; // 17:30 (1050)
+export const CYCLIST_WAVE_MINUTES = 8 * 60 + 35; // 08:35 Morning Cyclist Peloton (staggered 5m after 08:30 Rush chime)!
+export const VIP_CRITIC_MINUTES = 12 * 60 + 30; // 12:30 VIP Coffee Critic Visit!
 
 export const DAY_DURATION_LABELS: Record<DayDurationSeconds, string> = {
-  480: '8 min (Classic)',
-  600: '10 min (Balanced)',
-  720: '12 min (Long)',
+  210: '3.5 min (Snappy)',
+  300: '5 min (Balanced)',
+  480: '8 min (Long Cozy)',
 };
 
 export const SETTINGS_STORAGE_KEY = 'crumb-and-cup:settings:v1';
@@ -51,14 +53,25 @@ export const DOG_PET_RANGE = 68;
  * - Polite Departure: After 75s waiting unserved, guests smile politely & free the counter slot.
  */
 export const PROCESS_TIMES = {
-  grindBeans: 1.6,
-  brewEspresso: 3.1,
-  steamMilk: 2.6,
-  shapeCroissantTray: 2.1,
-  kneadSourdough: 2.3,
-  bakeCroissants: 10.0,
-  bakeSourdough: 12.0,
+  grindBeans: 1.5,
+  brewEspresso: 3.0,
+  steamMilk: 2.5,
+  icedLatte: 1.7,
+  whiskMatcha: 2.3,
+  shapeCroissantTray: 2.0,
+  kneadSourdough: 2.2,
+  sliceAvoToast: 2.4,
+  bakeCroissants: 9.5,
+  bakeSourdough: 11.0,
   washCup: 2.2,
+} as const;
+
+/** Active Barista & Chef Sweet Spot mastery window (0.68..0.96) — pull early for ★ Artisan Perfect! */
+export const SWEET_SPOT = {
+  min: 0.68,
+  max: 0.96,
+  bonusCoins: 3,
+  bonusHearts: 1,
 } as const;
 
 export const STATION_STOCK_CAPS = {
@@ -68,6 +81,8 @@ export const STATION_STOCK_CAPS = {
   espressoMilkUpgraded: 9,
   doughFlourBase: 6,
   doughFlourUpgraded: 10,
+  coldBarBase: 6,
+  coldBarUpgraded: 10,
 } as const;
 
 export const TRAY_CAPACITY = {
@@ -79,16 +94,22 @@ export const CROISSANT_BATCH_SIZE = 4;
 export const DISPLAY_CASE_CAPACITY = 8;
 export const WARM_PASTRY_DURATION = 45; // seconds fresh from the oven
 
-/** Rebalanced realistic economy (~180–260 coins on a great Day 1, scaling up on busy multi-party days!) */
+/** Rebalanced 7-item artisan menu prices */
 export const MENU_PRICES: Record<MenuItemKind, number> = {
   espresso_cup: 7,
   latte_cup: 10,
+  iced_latte: 11,
+  iced_matcha: 12,
   croissant: 8,
   sourdough_loaf: 14,
+  avocado_toast: 13,
 };
 
 const DAILY_SPECIAL_ROTATION: readonly MenuItemKind[] = [
   'croissant',
+  'iced_latte',
+  'avocado_toast',
+  'iced_matcha',
   'latte_cup',
   'sourdough_loaf',
   'espresso_cup',
@@ -111,12 +132,15 @@ export const COZY_BONUSES = {
   coupleBonusHearts: 1,
   familyTipCoins: 6,
   familyBonusHearts: 2,
+  vipTipCoins: 25,
+  vipBonusHearts: 4,
+  spillCleanCoins: 3,
   orderBoardTipCoins: 1,
   /** Generous base patience window before a solo guest politely waves goodbye (scales +18s per extra party item!) */
   politeLeaveSec: 70,
   extraItemPatienceSec: 18,
-  /** Customer enjoy time at a picnic table (~28s so tables stay lively & dirty trays build steady flow) */
-  tableEnjoyDurationSec: 28,
+  /** Customer enjoy time at a picnic table (~26s so tables stay lively & dirty trays build steady flow) */
+  tableEnjoyDurationSec: 26,
 } as const;
 
 export interface DailyGoalTargets {
@@ -130,12 +154,12 @@ export function getDailyGoalTargets(
   dayNumber: number,
   difficulty: GameDifficulty,
 ): DailyGoalTargets {
-  const dayBump = Math.min(8, Math.max(0, dayNumber - 1) * 2);
-  const diffBump = difficulty === 'bustling' ? 3 : 0;
+  const dayBump = Math.min(6, Math.max(0, dayNumber - 1) * 2);
+  const diffBump = difficulty === 'bustling' ? 2 : 0;
   return {
-    bronze: 8 + dayBump + diffBump,
-    silver: 13 + dayBump + diffBump,
-    gold: 18 + dayBump + diffBump,
+    bronze: 6 + dayBump + diffBump,
+    silver: 10 + dayBump + diffBump,
+    gold: 14 + dayBump + diffBump,
     rewards: {
       bronze: 15,
       silver: 30,
@@ -176,36 +200,55 @@ export const DAY_WAVES: Record<DayPeriod, DayWaveConfig> = {
   morning: {
     period: 'morning',
     label: 'Morning',
-    spawnIntervalSec: 11.0,
-    dogChance: 0.5,
-    takeawayChance: 0.22,
-    menuPool: ['espresso_cup', 'latte_cup', 'croissant', 'espresso_cup', 'croissant'],
+    spawnIntervalSec: 9.5,
+    dogChance: 0.48,
+    takeawayChance: 0.2,
+    menuPool: ['espresso_cup', 'iced_latte', 'croissant', 'latte_cup', 'avocado_toast'],
   },
   midday: {
     period: 'midday',
     label: 'Midday',
-    spawnIntervalSec: 13.0,
-    dogChance: 0.4,
-    takeawayChance: 0.2,
-    menuPool: ['sourdough_loaf', 'latte_cup', 'espresso_cup', 'sourdough_loaf', 'croissant'],
+    spawnIntervalSec: 10.5,
+    dogChance: 0.38,
+    takeawayChance: 0.18,
+    menuPool: ['iced_matcha', 'avocado_toast', 'iced_latte', 'sourdough_loaf', 'croissant'],
   },
   afternoon: {
     period: 'afternoon',
     label: 'Afternoon',
-    spawnIntervalSec: 11.5,
+    spawnIntervalSec: 9.5,
     dogChance: 0.48,
-    takeawayChance: 0.14,
-    menuPool: ['latte_cup', 'croissant', 'latte_cup', 'croissant', 'sourdough_loaf'],
+    takeawayChance: 0.12,
+    menuPool: ['iced_latte', 'iced_matcha', 'croissant', 'avocado_toast', 'latte_cup'],
   },
   sunset: {
     period: 'sunset',
     label: 'Golden Hour',
-    spawnIntervalSec: 12.5,
+    spawnIntervalSec: 10.5,
     dogChance: 0.52,
-    takeawayChance: 0.15,
-    menuPool: ['latte_cup', 'croissant', 'espresso_cup', 'sourdough_loaf'],
+    takeawayChance: 0.14,
+    menuPool: ['latte_cup', 'croissant', 'espresso_cup', 'avocado_toast', 'sourdough_loaf'],
   },
 };
+
+export const VIP_CRITIC_PROFILES = [
+  { name: 'Critic Dana', outfit: '#6E2E3B', hair: '#2B1F1B', skin: '#F4CEAE' },
+  { name: 'Chef Avi', outfit: '#3E4E5E', hair: '#4A3A31', skin: '#EBC29E' },
+] as const;
+
+export const CRITIC_REVIEWS = [
+  '"★★★★★ — Velvety microfoam, crispy sourdough avocado toast, and warm garden charm!"',
+  '"★★★★★ — Best Iced Matcha in the neighborhood. Unmatched sunlit courtyard atmosphere!"',
+  '"★★★★★ — Flaky golden croissants and attentive 2-barista teamwork. A true gem!"',
+] as const;
+
+/** Candidate spots on the wooden cart aisle & stone patio where occasional coffee spills can appear */
+export const SPILL_SPOTS: readonly Vec2[] = [
+  { x: 520, y: 258 },
+  { x: 740, y: 258 },
+  { x: 540, y: 446 },
+  { x: 760, y: 432 },
+] as const;
 
 export function getDayPeriod(dayTimeMinutes: number): DayPeriod {
   if (dayTimeMinutes < 11 * 60) return 'morning';
@@ -226,9 +269,9 @@ export function formatClockTime(dayTimeMinutes: number): string {
 
 /** 3 tidy queue spots along the front of the Serving Counter where ALL customers order */
 export const COUNTER_QUEUE_SLOTS: readonly Vec2[] = [
-  { x: 480, y: 394 },
-  { x: 392, y: 398 },
-  { x: 568, y: 398 },
+  { x: 538, y: 394 },
+  { x: 446, y: 398 },
+  { x: 630, y: 398 },
 ] as const;
 
 export const CUSTOMER_PACING = {
@@ -413,14 +456,24 @@ export const INITIAL_STATIONS: readonly StationBlueprint[] = [
     solid: true,
   },
 
-  // Unified Cart — Front Window facing the yard
+  // Unified Cart — Front Row: Cold & Matcha Bar, Serving Counter, Glass Display & Brunch Cutting Board!
+  {
+    id: 'cold_bar',
+    kind: 'cold_bar',
+    label: 'Cold & Matcha Bar',
+    x: 306,
+    y: 304,
+    w: 100,
+    h: 54,
+    solid: true,
+  },
   {
     id: 'counter',
     kind: 'counter',
     label: 'Serving Counter',
-    x: 336,
+    x: 416,
     y: 306,
-    w: 288,
+    w: 244,
     h: 52,
     solid: true,
   },
@@ -428,9 +481,19 @@ export const INITIAL_STATIONS: readonly StationBlueprint[] = [
     id: 'display_case',
     kind: 'display_case',
     label: 'Pastry Display',
-    x: 656,
+    x: 672,
     y: 306,
-    w: 288,
+    w: 186,
+    h: 52,
+    solid: true,
+  },
+  {
+    id: 'prep_board',
+    kind: 'prep_board',
+    label: 'Brunch Cutting Board',
+    x: 868,
+    y: 306,
+    w: 106,
     h: 52,
     solid: true,
   },
@@ -519,14 +582,18 @@ export const INITIAL_STATIONS: readonly StationBlueprint[] = [
 export const ITEM_LABELS: Record<ItemKind, string> = {
   ground_coffee: 'Ground Coffee',
   steamed_milk: 'Steamed Milk',
+  ice_cup: 'Chilled Ice Cup',
   croissant_tray_raw: 'Croissant Tray (Raw)',
   croissant_tray_baked: 'Warm Croissant Tray',
   sourdough_dough: 'Sourdough Dough',
   supply_basket: 'Pantry Basket',
   espresso_cup: 'Espresso',
   latte_cup: 'Latte',
+  iced_latte: 'Iced Latte',
+  iced_matcha: 'Iced Matcha',
   croissant: 'Croissant',
   sourdough_loaf: 'Sourdough Loaf',
+  avocado_toast: 'Avocado Toast',
   dirty_tray: 'Dirty Tray',
   empty_cup: 'Empty Cup',
 };

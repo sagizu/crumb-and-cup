@@ -375,6 +375,16 @@ export function createOrderBubbleTexture(
       break;
     }
 
+    case 'iced_latte':
+    case 'iced_matcha':
+    case 'avocado_toast': {
+      ctx.fillStyle = '#5E8C7A';
+      ctx.font = '700 44px Nunito, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(kind === 'iced_latte' ? '🧊' : kind === 'iced_matcha' ? '🍵' : '🥑', cx, cy + 16);
+      break;
+    }
+
     case 'happy': {
       ctx.fillStyle = '#E37A7A';
       ctx.strokeStyle = '#3B2A22';
@@ -689,7 +699,12 @@ export function createPoliteByeBubbleTexture(): THREE.CanvasTexture {
 
 export interface ProgressRingTexture {
   texture: THREE.CanvasTexture;
-  draw: (progress: number, color?: string) => void;
+  draw: (
+    progress: number,
+    color?: string,
+    showSweetSpot?: boolean,
+    inSweetSpot?: boolean,
+  ) => void;
 }
 
 export function createProgressRingTexture(): ProgressRingTexture {
@@ -697,21 +712,35 @@ export function createProgressRingTexture(): ProgressRingTexture {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   let lastBucket = -1;
-  let lastColor = '';
+  let lastKey = '';
 
-  const draw = (progress: number, color = '#D97B59') => {
+  const draw = (
+    progress: number,
+    color = '#D97B59',
+    showSweetSpot = false,
+    inSweetSpot = false,
+  ) => {
     const clamped = Math.max(0, Math.min(1, progress));
     const bucket = Math.round(clamped * 40);
-    if (bucket === lastBucket && color === lastColor) return;
+    const key = `${color}:${showSweetSpot ? 1 : 0}:${inSweetSpot ? 1 : 0}`;
+    if (bucket === lastBucket && key === lastKey) return;
     lastBucket = bucket;
-    lastColor = color;
+    lastKey = key;
 
     ctx.clearRect(0, 0, 128, 128);
-    // Warm cream disc backdrop
-    ctx.fillStyle = 'rgba(255, 251, 242, 0.94)';
+    // Warm cream disc backdrop (glows soft gold when inside Barista/Chef Sweet Spot!)
+    ctx.fillStyle = inSweetSpot
+      ? 'rgba(255, 245, 206, 0.98)'
+      : 'rgba(255, 251, 242, 0.94)';
     ctx.beginPath();
     ctx.arc(64, 64, 48, 0, Math.PI * 2);
     ctx.fill();
+
+    if (inSweetSpot) {
+      ctx.strokeStyle = '#EAB308';
+      ctx.lineWidth = 5;
+      ctx.stroke();
+    }
 
     // Soft track ring
     ctx.strokeStyle = 'rgba(59, 42, 34, 0.18)';
@@ -720,13 +749,37 @@ export function createProgressRingTexture(): ProgressRingTexture {
     ctx.arc(64, 64, 34, 0, Math.PI * 2);
     ctx.stroke();
 
+    // Visible Sweet Spot target arc (68%..96%) on eligible craft stations
+    if (showSweetSpot) {
+      ctx.strokeStyle = inSweetSpot ? 'rgba(56, 161, 105, 0.55)' : 'rgba(234, 179, 8, 0.42)';
+      ctx.lineWidth = 14;
+      ctx.lineCap = 'butt';
+      ctx.beginPath();
+      ctx.arc(
+        64,
+        64,
+        34,
+        -Math.PI * 0.5 + 0.68 * Math.PI * 2,
+        -Math.PI * 0.5 + 0.96 * Math.PI * 2,
+      );
+      ctx.stroke();
+    }
+
     // Active progress arc
-    ctx.strokeStyle = color;
+    ctx.strokeStyle = inSweetSpot ? '#2F9E66' : color;
     ctx.lineWidth = 12;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.arc(64, 64, 34, -Math.PI * 0.5, -Math.PI * 0.5 + clamped * Math.PI * 2);
     ctx.stroke();
+
+    if (inSweetSpot) {
+      ctx.fillStyle = '#D97B19';
+      ctx.font = '900 32px Nunito, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('★', 64, 66);
+    }
 
     texture.needsUpdate = true;
   };

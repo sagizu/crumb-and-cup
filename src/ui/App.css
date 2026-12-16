@@ -493,6 +493,12 @@
   border-color: #4f846e;
 }
 
+.customer-order-bubble.vip-critic {
+  border-color: #c88d24;
+  background: rgba(255, 249, 232, 0.98);
+  box-shadow: 0 8px 20px rgba(176, 118, 22, 0.28);
+}
+
 .bubble-party-tag {
   font-family: 'Fredoka', 'Nunito', sans-serif;
   font-size: 9.5px;
@@ -511,6 +517,10 @@
 
 .bubble-party-tag.party-family {
   background: #4f846e;
+}
+
+.bubble-party-tag.vip-critic {
+  background: linear-gradient(135deg, #b8741e, #8a2b3b);
 }
 
 .bubble-items-list {
@@ -841,4 +851,32 @@
 
 .ticket-patience-fill.warm {
   background: #e8b054;
+}
+
+.critic-review-card {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #fff9ea, #fef2d6);
+  border: 2px solid #d49a36;
+  color: #3b2a22;
+}
+
+.critic-review-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: 'Fredoka', 'Nunito', sans-serif;
+  font-size: 13px;
+  font-weight: 800;
+  color: #8a2b3b;
+  margin-bottom: 4px;
+}
+
+.critic-review-quote {
+  margin: 0;
+  font-size: 13px;
+  font-style: italic;
+  line-height: 1.45;
+  color: #4a3428;
 }

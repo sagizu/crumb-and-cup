@@ -4,6 +4,7 @@ import {
   DAY_END_MINUTES,
   DAY_START_MINUTES,
   MOVABLE_STATION_KINDS,
+  SWEET_SPOT,
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from './config';
@@ -30,6 +31,7 @@ import type {
   MenuItemKind,
   PartyCompanion,
   PlayerState,
+  SpillState,
   StationState,
   Vec2,
   YardProp,
@@ -66,7 +68,7 @@ interface StationRig {
   steamPitcherGroup?: THREE.Group;
   steamFoamCap?: THREE.Mesh;
   currentItemKey: string | null;
-  currentDisplaySnapshot: { kind: ItemKind; warm: boolean }[];
+  currentDisplaySnapshot: { kind: ItemKind; warm: boolean; perfect: boolean }[];
   baseY: number;
   flowersGroup?: THREE.Group;
   waterDisc?: THREE.Mesh;
@@ -179,6 +181,16 @@ export class CrumbAndCupRenderer {
   private readonly activeCompanionIds = new Set<number>();
   private readonly dogRigs = new Map<number, DogRig>();
   private readonly activeDogIds = new Set<number>();
+  private readonly spillRigs = new Map<
+    number,
+    {
+      root: THREE.Group;
+      ringMesh: THREE.Mesh;
+      ownedGeometries: THREE.BufferGeometry[];
+      ownedMaterials: THREE.Material[];
+    }
+  >();
+  private readonly activeSpillIds = new Set<number>();
   private busboyRig: CompanionRig | null = null;
   private readonly particleSlots: ParticleSlot[] = [];
   private readonly garlandBulbs: THREE.MeshStandardMaterial[] = [];
@@ -219,6 +231,7 @@ export class CrumbAndCupRenderer {
 
   private readonly itemMaterials: Record<string, THREE.MeshStandardMaterial> = {};
   private readonly warmAuraMat: THREE.MeshBasicMaterial;
+  private readonly perfectAuraMat: THREE.MeshBasicMaterial;
   private readonly customerGeoms: {
     torso: THREE.CylinderGeometry;
     head: THREE.SphereGeometry;
@@ -226,6 +239,10 @@ export class CrumbAndCupRenderer {
     eye: THREE.SphereGeometry;
     arm: THREE.CapsuleGeometry;
     shoe: THREE.SphereGeometry;
+    vipBeret: THREE.CylinderGeometry;
+    vipStem: THREE.CylinderGeometry;
+    vipCollar: THREE.TorusGeometry;
+    vipFloorRing: THREE.RingGeometry;
   };
   private readonly dogGeoms: {
     body: THREE.CapsuleGeometry;
@@ -277,8 +294,11 @@ export class CrumbAndCupRenderer {
     this.orderBubbleTextures = {
       espresso_cup: this.trackTex(createOrderBubbleTexture('espresso_cup')),
       latte_cup: this.trackTex(createOrderBubbleTexture('latte_cup')),
+      iced_latte: this.trackTex(createOrderBubbleTexture('iced_latte')),
+      iced_matcha: this.trackTex(createOrderBubbleTexture('iced_matcha')),
       croissant: this.trackTex(createOrderBubbleTexture('croissant')),
       sourdough_loaf: this.trackTex(createOrderBubbleTexture('sourdough_loaf')),
+      avocado_toast: this.trackTex(createOrderBubbleTexture('avocado_toast')),
       happy: this.trackTex(createOrderBubbleTexture('happy')),
     };
 
@@ -287,6 +307,16 @@ export class CrumbAndCupRenderer {
         color: '#F5BA58',
         transparent: true,
         opacity: 0.44,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+
+    this.perfectAuraMat = this.trackMat(
+      new THREE.MeshBasicMaterial({
+        color: '#34D399',
+        transparent: true,
+        opacity: 0.56,
         side: THREE.DoubleSide,
         depthWrite: false,
       }),
@@ -301,6 +331,10 @@ export class CrumbAndCupRenderer {
       eye: this.trackGeom(new THREE.SphereGeometry(0.042, 8, 8)),
       arm: this.trackGeom(new THREE.CapsuleGeometry(0.09, 0.22, 6, 8)),
       shoe: this.trackGeom(new THREE.SphereGeometry(0.13, 8, 8)),
+      vipBeret: this.trackGeom(new THREE.CylinderGeometry(0.4, 0.32, 0.14, 16)),
+      vipStem: this.trackGeom(new THREE.CylinderGeometry(0.03, 0.03, 0.09, 8)),
+      vipCollar: this.trackGeom(new THREE.TorusGeometry(0.29, 0.065, 8, 16)),
+      vipFloorRing: this.trackGeom(new THREE.RingGeometry(0.46, 0.58, 24)),
     };
 
     this.dogGeoms = {
@@ -381,6 +415,44 @@ export class CrumbAndCupRenderer {
     );
     this.itemMaterials.eye = this.trackMat(
       new THREE.MeshStandardMaterial({ color: '#2F1F18', roughness: 0.3 }),
+    );
+    this.itemMaterials.clearGlass = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#EEF8FC',
+        transparent: true,
+        opacity: 0.52,
+        roughness: 0.12,
+        metalness: 0.08,
+      }),
+    );
+    this.itemMaterials.ice = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#D7F1FA',
+        transparent: true,
+        opacity: 0.84,
+        roughness: 0.14,
+      }),
+    );
+    this.itemMaterials.matcha = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#6AA455', roughness: 0.42 }),
+    );
+    this.itemMaterials.straw = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#4A755E', roughness: 0.45 }),
+    );
+    this.itemMaterials.avocado = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#78A84A', roughness: 0.62 }),
+    );
+    this.itemMaterials.avocadoDeep = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#4A7030', roughness: 0.65 }),
+    );
+    this.itemMaterials.chili = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#D14A38', roughness: 0.55 }),
+    );
+    this.itemMaterials.vipBeret = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#8A2B3B', roughness: 0.78 }),
+    );
+    this.itemMaterials.vipGold = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#E8B84B', roughness: 0.36, metalness: 0.35 }),
     );
   }
 
@@ -1032,7 +1104,9 @@ export class CrumbAndCupRenderer {
     const progressCapable = new Set([
       'grinder',
       'espresso',
+      'cold_bar',
       'dough_bench',
+      'prep_board',
       'stone_oven',
       'sink',
     ]);
@@ -1046,7 +1120,9 @@ export class CrumbAndCupRenderer {
     const isInsideCart =
       station.kind === 'grinder' ||
       station.kind === 'espresso' ||
+      station.kind === 'cold_bar' ||
       station.kind === 'dough_bench' ||
+      station.kind === 'prep_board' ||
       station.kind === 'stone_oven' ||
       station.kind === 'sink' ||
       station.kind === 'compost' ||
@@ -1506,6 +1582,132 @@ export class CrumbAndCupRenderer {
           faucet.position.set(0, 1.18, -0.45);
           root.add(faucet);
           itemAnchor.position.y = 1.08;
+          break;
+        }
+
+        case 'cold_bar': {
+          // Chilled Ice & Ceremonial Matcha Bar!
+          addCabinet(0.96, marbleMat);
+
+          // Stainless steel chilled ice well on left
+          const iceWell = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(sw * 0.42, 0.14, sd * 0.66)),
+            chromeMat,
+          );
+          iceWell.position.set(-sw * 0.22, 1.02, 0);
+          root.add(iceWell);
+
+          const iceCubeMat = ownMat(
+            new THREE.MeshStandardMaterial({
+              color: '#DDF6FF',
+              emissive: '#8ED4EC',
+              emissiveIntensity: 0.2,
+              roughness: 0.12,
+              metalness: 0.1,
+            }),
+          );
+          const cubeGeom = ownGeom(new THREE.BoxGeometry(0.16, 0.14, 0.16));
+          for (const [ix, iz, rot] of [
+            [-sw * 0.3, -0.14, 0.25],
+            [-sw * 0.15, -0.1, 0.6],
+            [-sw * 0.24, 0.12, 0.4],
+            [-sw * 0.12, 0.14, 0.15],
+          ]) {
+            const cube = new THREE.Mesh(cubeGeom, iceCubeMat);
+            cube.position.set(ix, 1.12, iz);
+            cube.rotation.y = rot;
+            root.add(cube);
+          }
+
+          // Ceremonial Matcha Bowl + Green Powder + Bamboo Whisk on right!
+          const bowlMat = ownMat(
+            new THREE.MeshStandardMaterial({ color: '#3E4A42', roughness: 0.55 }),
+          );
+          const matchaMat = ownMat(
+            new THREE.MeshStandardMaterial({ color: '#6AA84F', roughness: 0.5 }),
+          );
+          const bowl = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.28, 0.2, 0.2, 14)),
+            bowlMat,
+          );
+          bowl.position.set(sw * 0.22, 1.08, 0.08);
+          bowl.castShadow = true;
+          root.add(bowl);
+
+          const matchaPool = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.23, 0.23, 0.04, 14)),
+            matchaMat,
+          );
+          matchaPool.position.set(sw * 0.22, 1.17, 0.08);
+          root.add(matchaPool);
+
+          const matchaTin = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.15, 0.15, 0.3, 12)),
+            matchaMat,
+          );
+          matchaTin.position.set(sw * 0.28, 1.13, -0.32);
+          matchaTin.castShadow = true;
+          root.add(matchaTin);
+
+          itemAnchor.position.set(0, 1.14, 0);
+          break;
+        }
+
+        case 'prep_board': {
+          // Brunch Cutting & Avocado Toast Assembly Board!
+          addCabinet(0.96, oakMat);
+
+          const board = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(sw * 0.72, 0.08, sd * 0.7)),
+            darkOakMat,
+          );
+          board.position.set(-sw * 0.06, 1.02, 0.02);
+          board.castShadow = true;
+          board.receiveShadow = true;
+          root.add(board);
+
+          // Bright green halved Avocado + pit + chef bread knife!
+          const avoSkinMat = ownMat(
+            new THREE.MeshStandardMaterial({ color: '#3B5E2B', roughness: 0.75 }),
+          );
+          const avoFleshMat = ownMat(
+            new THREE.MeshStandardMaterial({ color: '#A3C95B', roughness: 0.55 }),
+          );
+          const avoHalf = new THREE.Mesh(
+            ownGeom(new THREE.SphereGeometry(0.2, 12, 10)),
+            avoFleshMat,
+          );
+          avoHalf.scale.set(0.9, 0.45, 1.2);
+          avoHalf.position.set(sw * 0.3, 1.07, -0.16);
+          avoHalf.castShadow = true;
+          root.add(avoHalf);
+
+          const avoPit = new THREE.Mesh(
+            ownGeom(new THREE.SphereGeometry(0.08, 10, 8)),
+            darkOakMat,
+          );
+          avoPit.position.set(sw * 0.3, 1.13, -0.14);
+          root.add(avoPit);
+
+          const avoWhole = new THREE.Mesh(
+            ownGeom(new THREE.SphereGeometry(0.18, 10, 8)),
+            avoSkinMat,
+          );
+          avoWhole.scale.set(0.85, 0.75, 1.15);
+          avoWhole.position.set(sw * 0.3, 1.08, 0.22);
+          avoWhole.castShadow = true;
+          root.add(avoWhole);
+
+          // Bread knife resting neatly beside cutting board
+          const blade = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(0.65, 0.03, 0.1)),
+            chromeMat,
+          );
+          blade.position.set(-sw * 0.16, 1.07, 0.28);
+          blade.rotation.y = 0.15;
+          root.add(blade);
+
+          itemAnchor.position.set(-sw * 0.08, 1.08, -0.04);
           break;
         }
 
@@ -2415,6 +2617,41 @@ export class CrumbAndCupRenderer {
       bodyGroup.add(eye);
     }
 
+    if (customer.isVip) {
+      // Distinguished VIP Coffee Critic: burgundy beret + golden scarf + soft golden floor ring
+      const beret = new THREE.Mesh(
+        this.customerGeoms.vipBeret,
+        this.itemMaterials.vipBeret,
+      );
+      beret.position.set(0.05, 1.44, -0.02);
+      beret.rotation.z = -0.18;
+      beret.castShadow = true;
+      bodyGroup.add(beret);
+
+      const stem = new THREE.Mesh(
+        this.customerGeoms.vipStem,
+        this.itemMaterials.vipBeret,
+      );
+      stem.position.set(0.08, 1.54, -0.02);
+      bodyGroup.add(stem);
+
+      const collar = new THREE.Mesh(
+        this.customerGeoms.vipCollar,
+        this.itemMaterials.vipGold,
+      );
+      collar.rotation.x = Math.PI * 0.5;
+      collar.position.set(0, 0.83, 0.02);
+      bodyGroup.add(collar);
+
+      const vipRing = new THREE.Mesh(
+        this.customerGeoms.vipFloorRing,
+        this.warmAuraMat,
+      );
+      vipRing.rotation.x = -Math.PI * 0.5;
+      vipRing.position.y = 0.04;
+      root.add(vipRing);
+    }
+
     // Customers physically carry their served coffee/pastry/loaf in their hands!
     const heldAnchor = new THREE.Group();
     heldAnchor.position.set(0, 0.68, 0.6);
@@ -2718,6 +2955,86 @@ export class CrumbAndCupRenderer {
     this.dogRigs.delete(id);
   }
 
+  private createSpillRig(spill: SpillState): {
+    root: THREE.Group;
+    ringMesh: THREE.Mesh;
+    ownedGeometries: THREE.BufferGeometry[];
+    ownedMaterials: THREE.Material[];
+  } {
+    const root = new THREE.Group();
+    const ownedGeometries: THREE.BufferGeometry[] = [];
+    const ownedMaterials: THREE.Material[] = [];
+
+    const puddleMat = new THREE.MeshStandardMaterial({
+      color: '#5C3824',
+      roughness: 0.14,
+      metalness: 0.12,
+      transparent: true,
+      opacity: 0.86,
+    });
+    const highlightMat = new THREE.MeshBasicMaterial({
+      color: '#67AFC2',
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    ownedMaterials.push(puddleMat, highlightMat);
+
+    const mainGeom = new THREE.CircleGeometry(toSize(spill.radius * 0.82), 20);
+    ownedGeometries.push(mainGeom);
+    const mainPuddle = new THREE.Mesh(mainGeom, puddleMat);
+    mainPuddle.rotation.x = -Math.PI * 0.5;
+    mainPuddle.position.y = 0.045;
+    mainPuddle.scale.set(1.14, 0.88, 1);
+    root.add(mainPuddle);
+
+    const lobeGeom = new THREE.CircleGeometry(toSize(spill.radius * 0.36), 14);
+    ownedGeometries.push(lobeGeom);
+    const lobeOffsets: [number, number][] = [
+      [0.44, 0.24],
+      [-0.42, -0.22],
+      [0.24, -0.36],
+    ];
+    for (const [lx, lz] of lobeOffsets) {
+      const lobe = new THREE.Mesh(lobeGeom, puddleMat);
+      lobe.rotation.x = -Math.PI * 0.5;
+      lobe.position.set(lx, 0.044, lz);
+      root.add(lobe);
+    }
+
+    const ringGeom = new THREE.RingGeometry(
+      toSize(spill.radius * 0.94),
+      toSize(spill.radius * 1.12),
+      24,
+    );
+    ownedGeometries.push(ringGeom);
+    const ringMesh = new THREE.Mesh(ringGeom, highlightMat);
+    ringMesh.rotation.x = -Math.PI * 0.5;
+    ringMesh.position.y = 0.055;
+    ringMesh.visible = false;
+    root.add(ringMesh);
+
+    const onDeck =
+      spill.x >= CART_BOUNDS.x - 10 &&
+      spill.x <= CART_BOUNDS.x + CART_BOUNDS.w + 10 &&
+      spill.y >= CART_BOUNDS.y - 10 &&
+      spill.y <= CART_BOUNDS.y + CART_BOUNDS.h + 10;
+    root.position.set(toX(spill.x), onDeck ? 0.22 : 0, toZ(spill.y));
+    this.scene.add(root);
+
+    return { root, ringMesh, ownedGeometries, ownedMaterials };
+  }
+
+  private removeSpillRig(id: number): void {
+    const rig = this.spillRigs.get(id);
+    if (!rig) return;
+    this.scene.remove(rig.root);
+    for (const g of rig.ownedGeometries) g.dispose();
+    for (const m of rig.ownedMaterials) m.dispose();
+    this.spillRigs.delete(id);
+  }
+
   private buildParticlePool(): void {
     for (let i = 0; i < MAX_PARTICLES; i += 1) {
       const mat = this.trackMat(
@@ -2735,14 +3052,27 @@ export class CrumbAndCupRenderer {
     }
   }
 
-  private createItemMesh(kind: ItemKind, warm?: boolean): THREE.Group {
+  private createItemMesh(
+    kind: ItemKind,
+    warm?: boolean,
+    perfect?: boolean,
+  ): THREE.Group {
     const group = new THREE.Group();
 
-    if (
+    if (perfect) {
+      const perfectAura = new THREE.Mesh(
+        new THREE.RingGeometry(0.32, 0.45, 20),
+        this.perfectAuraMat,
+      );
+      perfectAura.rotation.x = -Math.PI * 0.5;
+      perfectAura.position.y = 0.02;
+      group.add(perfectAura);
+    } else if (
       warm &&
       (kind === 'croissant' ||
         kind === 'sourdough_loaf' ||
-        kind === 'croissant_tray_baked')
+        kind === 'croissant_tray_baked' ||
+        kind === 'avocado_toast')
     ) {
       const aura = new THREE.Mesh(
         new THREE.CircleGeometry(0.42, 16),
@@ -2962,6 +3292,118 @@ export class CrumbAndCupRenderer {
         group.add(loaf);
         break;
       }
+
+      case 'ice_cup': {
+        const glass = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.2, 0.15, 0.38, 14),
+          this.itemMaterials.clearGlass,
+        );
+        glass.position.y = 0.2;
+        glass.castShadow = true;
+        group.add(glass);
+
+        for (const [ix, iy, iz] of [
+          [-0.06, 0.16, 0.04],
+          [0.06, 0.22, -0.04],
+          [0, 0.28, 0.02],
+        ]) {
+          const cube = new THREE.Mesh(
+            new THREE.BoxGeometry(0.11, 0.1, 0.11),
+            this.itemMaterials.ice,
+          );
+          cube.position.set(ix, iy, iz);
+          cube.rotation.set(0.3, 0.5, 0.2);
+          group.add(cube);
+        }
+        break;
+      }
+
+      case 'iced_latte':
+      case 'iced_matcha': {
+        const glass = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.21, 0.15, 0.42, 14),
+          this.itemMaterials.clearGlass,
+        );
+        glass.position.y = 0.21;
+        glass.castShadow = true;
+        group.add(glass);
+
+        const liquid = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.175, 0.13, 0.31, 14),
+          kind === 'iced_matcha'
+            ? this.itemMaterials.matcha
+            : this.itemMaterials.latte,
+        );
+        liquid.position.y = 0.18;
+        group.add(liquid);
+
+        const foamCap = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.17, 0.17, 0.055, 14),
+          this.itemMaterials.foam,
+        );
+        foamCap.position.y = 0.35;
+        group.add(foamCap);
+
+        const cube = new THREE.Mesh(
+          new THREE.BoxGeometry(0.1, 0.09, 0.1),
+          this.itemMaterials.ice,
+        );
+        cube.position.set(-0.04, 0.37, 0.03);
+        cube.rotation.set(0.25, 0.4, 0.2);
+        group.add(cube);
+
+        const straw = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.022, 0.022, 0.52, 8),
+          this.itemMaterials.straw,
+        );
+        straw.position.set(0.06, 0.34, 0);
+        straw.rotation.z = -0.18;
+        group.add(straw);
+        break;
+      }
+
+      case 'avocado_toast': {
+        const plate = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.36, 0.3, 0.05, 14),
+          this.itemMaterials.ceramic,
+        );
+        plate.position.y = 0.03;
+        plate.castShadow = true;
+        group.add(plate);
+
+        const bread = new THREE.Mesh(
+          new THREE.BoxGeometry(0.46, 0.08, 0.34),
+          this.itemMaterials.sourdough,
+        );
+        bread.position.y = 0.09;
+        bread.castShadow = true;
+        group.add(bread);
+
+        const smash = new THREE.Mesh(
+          new THREE.BoxGeometry(0.39, 0.06, 0.27),
+          this.itemMaterials.avocado,
+        );
+        smash.position.y = 0.15;
+        group.add(smash);
+
+        for (const sx of [-0.11, 0, 0.11]) {
+          const slice = new THREE.Mesh(
+            new THREE.BoxGeometry(0.07, 0.03, 0.22),
+            this.itemMaterials.avocadoDeep,
+          );
+          slice.position.set(sx, 0.19, 0);
+          slice.rotation.z = -0.18;
+          group.add(slice);
+        }
+
+        const fleck = new THREE.Mesh(
+          new THREE.SphereGeometry(0.035, 8, 8),
+          this.itemMaterials.chili,
+        );
+        fleck.position.set(0.04, 0.21, 0.03);
+        group.add(fleck);
+        break;
+      }
     }
 
     return group;
@@ -2990,12 +3432,14 @@ export class CrumbAndCupRenderer {
     const anchor = target.itemAnchor ?? target.heldAnchor;
     if (!anchor) return;
 
-    const nextKey = item ? `${item.kind}:${item.warm ? '1' : '0'}` : null;
+    const nextKey = item
+      ? `${item.kind}:${item.warm ? '1' : '0'}:${item.perfect ? '1' : '0'}`
+      : null;
     if (target.currentItemKey === nextKey) return;
 
     this.clearGroupGeometries(anchor);
     if (item) {
-      anchor.add(this.createItemMesh(item.kind, item.warm));
+      anchor.add(this.createItemMesh(item.kind, item.warm, item.perfect));
     }
     target.currentItemKey = nextKey;
   }
@@ -3008,7 +3452,11 @@ export class CrumbAndCupRenderer {
       for (let i = 0; i < maxShown; i += 1) {
         const snap = rig.currentDisplaySnapshot[i];
         const curr = stock[i];
-        if (snap.kind !== curr.kind || snap.warm !== Boolean(curr.warm)) {
+        if (
+          snap.kind !== curr.kind ||
+          snap.warm !== Boolean(curr.warm) ||
+          snap.perfect !== Boolean(curr.perfect)
+        ) {
           unchanged = false;
           break;
         }
@@ -3023,8 +3471,9 @@ export class CrumbAndCupRenderer {
       rig.currentDisplaySnapshot.push({
         kind: item.kind,
         warm: Boolean(item.warm),
+        perfect: Boolean(item.perfect),
       });
-      const mesh = this.createItemMesh(item.kind, item.warm);
+      const mesh = this.createItemMesh(item.kind, item.warm, item.perfect);
       const col = i % 4;
       const row = Math.floor(i / 4);
       mesh.scale.setScalar(0.95);
@@ -3035,7 +3484,9 @@ export class CrumbAndCupRenderer {
 
   private syncTableSpread(rig: StationRig, items: readonly HeldItem[]): void {
     if (!rig.tableSpreadAnchor) return;
-    const key = items.map((it) => `${it.kind}:${it.warm ? 1 : 0}`).join('|');
+    const key = items
+      .map((it) => `${it.kind}:${it.warm ? 1 : 0}:${it.perfect ? 1 : 0}`)
+      .join('|');
     if (rig.currentTableSpreadKey === key) return;
     this.clearGroupGeometries(rig.tableSpreadAnchor);
     rig.currentTableSpreadKey = key;
@@ -3049,7 +3500,7 @@ export class CrumbAndCupRenderer {
     const maxItems = Math.min(items.length, 4);
     for (let i = 0; i < maxItems; i += 1) {
       const it = items[i];
-      const mesh = this.createItemMesh(it.kind, it.warm);
+      const mesh = this.createItemMesh(it.kind, it.warm, it.perfect);
       const [ox, oz] = offsets[i];
       mesh.position.set(ox, 0, oz);
       mesh.scale.setScalar(0.92);
@@ -3145,8 +3596,28 @@ export class CrumbAndCupRenderer {
         const busy = station.processDuration > 0 && station.progress < 1;
         rig.progressSprite.visible = busy;
         if (busy) {
-          const ringColor = station.isWashing ? '#67AFC2' : '#D97B59';
-          rig.progressRing.draw(station.progress, ringColor);
+          const ringColor = station.isWashing
+            ? '#67AFC2'
+            : station.kind === 'cold_bar'
+              ? '#5E9E7A'
+              : station.kind === 'prep_board'
+                ? '#78A84A'
+                : '#D97B59';
+          const showSweetSpot =
+            station.kind === 'espresso' ||
+            station.kind === 'cold_bar' ||
+            station.kind === 'dough_bench' ||
+            station.kind === 'prep_board';
+          const inSweetSpot =
+            showSweetSpot &&
+            station.progress >= SWEET_SPOT.min &&
+            station.progress <= SWEET_SPOT.max;
+          rig.progressRing.draw(
+            station.progress,
+            ringColor,
+            showSweetSpot,
+            inSweetSpot,
+          );
         }
       }
 
@@ -3383,6 +3854,30 @@ export class CrumbAndCupRenderer {
       this.removeBusboyRig();
     }
 
+    // 4.3 Sync Wipeable Coffee Spills
+    this.activeSpillIds.clear();
+    for (const spill of state.spills) {
+      this.activeSpillIds.add(spill.id);
+      let rig = this.spillRigs.get(spill.id);
+      if (!rig) {
+        rig = this.createSpillRig(spill);
+        this.spillRigs.set(spill.id, rig);
+      }
+      const highlighted =
+        state.players[0].highlightedSpillId === spill.id ||
+        state.players[1].highlightedSpillId === spill.id;
+      rig.ringMesh.visible = highlighted;
+      if (highlighted) {
+        const pulse = 0.96 + Math.sin(t * 7) * 0.08;
+        rig.ringMesh.scale.set(pulse, pulse, 1);
+      }
+    }
+    for (const id of this.spillRigs.keys()) {
+      if (!this.activeSpillIds.has(id)) {
+        this.removeSpillRig(id);
+      }
+    }
+
     // 4.5 Sync Purchased 3D Yard Decor Props
     this.activePropIds.clear();
     for (const prop of state.yardProps) {
@@ -3488,6 +3983,9 @@ export class CrumbAndCupRenderer {
       this.removeDogRig(id);
     }
     this.removeBusboyRig();
+    for (const id of [...this.spillRigs.keys()]) {
+      this.removeSpillRig(id);
+    }
     for (const id of [...this.propRigs.keys()]) {
       this.removePropRig(id);
     }

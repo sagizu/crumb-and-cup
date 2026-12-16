@@ -74,6 +74,7 @@ interface HudSnapshot {
   maxTrays: number;
   isRushHour: boolean;
   isOpen: boolean;
+  criticReview: string | null;
   purchasedUpgrades: UpgradeId[];
   yardPropCount: number;
   statusHint: string;
@@ -176,6 +177,7 @@ export function App() {
       maxTrays: s.maxTrays,
       isRushHour: s.isRushHour,
       isOpen: s.isOpen,
+      criticReview: s.criticReview,
       purchasedUpgrades: [...s.purchasedUpgrades],
       yardPropCount: s.yardProps.length,
       statusHint: '',
@@ -260,7 +262,7 @@ export function App() {
         const p2Prompt = getPlayerPrompt(state, 1);
         const serializePrompt = (p: PlayerStationPrompt | null) =>
           p
-            ? `${p.playerId}:${p.inputMode}:${p.stationId ?? ''}:${p.dogId ?? ''}:${p.subtitle ?? ''}:${p.actions.map((a) => `${a.slot}=${a.label}`).join(',')}`
+            ? `${p.playerId}:${p.inputMode}:${p.title}:${p.stationId ?? ''}:${p.dogId ?? ''}:${p.subtitle ?? ''}:${p.actions.map((a) => `${a.slot}=${a.label}`).join(',')}`
             : 'none';
         const promptSig = `${serializePrompt(p1Prompt)}|${serializePrompt(p2Prompt)}`;
         if (promptSig !== lastPromptSig) {
@@ -281,11 +283,12 @@ export function App() {
             customerId: c.id,
             partyKind: c.partyKind,
             partyLabel: c.partyLabel,
+            isVip: Boolean(c.isVip),
             items: c.orderItems.map((e) => ({ ...e })),
             screenX: sx,
             screenY: sy,
           });
-          bubbleSig += `${c.id}:${sx},${sy}:${c.orderItems.map((e) => `${e.item}${e.done ? 1 : 0}`).join(',')}|`;
+          bubbleSig += `${c.id}:${c.isVip ? 1 : 0}:${sx},${sy}:${c.orderItems.map((e) => `${e.item}${e.done ? 1 : 0}`).join(',')}|`;
         }
         if (bubbleSig !== lastBubbleSig) {
           lastBubbleSig = bubbleSig;
@@ -344,6 +347,7 @@ export function App() {
             prev.maxTrays === state.maxTrays &&
             prev.isRushHour === state.isRushHour &&
             prev.isOpen === state.isOpen &&
+            prev.criticReview === state.criticReview &&
             prev.purchasedUpgrades.length === state.purchasedUpgrades.length &&
             prev.yardPropCount === state.yardProps.length &&
             prev.statusHint === visibleHint &&
@@ -372,6 +376,7 @@ export function App() {
             maxTrays: state.maxTrays,
             isRushHour: state.isRushHour,
             isOpen: state.isOpen,
+            criticReview: state.criticReview,
             purchasedUpgrades: [...state.purchasedUpgrades],
             yardPropCount: state.yardProps.length,
             statusHint: visibleHint,
@@ -805,6 +810,15 @@ export function App() {
                     </div>
                   );
                 })()}
+                {hud.criticReview && (
+                  <div className="critic-review-card" role="note" aria-label="VIP Critic Review">
+                    <div className="critic-review-header">
+                      <span>⭐ Daily Gazette Café Review</span>
+                      <span>★★★★★</span>
+                    </div>
+                    <p className="critic-review-quote">{hud.criticReview}</p>
+                  </div>
+                )}
               </>
             ) : (
               <div>
@@ -935,6 +949,20 @@ export function App() {
                 </div>
                 <div className="control-row">
                   <div>
+                    <strong>🧊 Iced Latte ({MENU_PRICES.iced_latte} coins):</strong> Bring an
+                    Espresso to the <strong>Cold &amp; Matcha Bar</strong> (<code>E</code> /{' '}
+                    <code>Enter</code>) — or combine Espresso + Ice Cup!
+                  </div>
+                </div>
+                <div className="control-row">
+                  <div>
+                    <strong>🍵 Iced Matcha ({MENU_PRICES.iced_matcha} coins):</strong> Press Action
+                    2 (<code>F</code> / <code>.</code>) at the <strong>Cold &amp; Matcha Bar</strong>{' '}
+                    to whisk chilled ceremonial matcha.
+                  </div>
+                </div>
+                <div className="control-row">
+                  <div>
                     <strong>🥐 Croissants ({MENU_PRICES.croissant} coins):</strong> Dough Bench
                     Action 1 (<code>Q</code> / <code>/</code>) → Stone Oven → Glass Display (warm
                     bonus 45s!)
@@ -948,10 +976,20 @@ export function App() {
                 </div>
                 <div className="control-row">
                   <div>
-                    <strong>★ Parties, Trays &amp; Pantry:</strong> Dine-in guests use wooden trays
-                    (🍽️) — clear Dirty Trays from tables and wash them at the Sink! Refill Coffee
-                    Beans, Milk &amp; Flour anytime using a Pantry Basket from the wooden Crate
-                    beside the cart. Water herbs, fill the dog bowl, and pet visiting dogs for extra ♥.
+                    <strong>🥑 Avocado Toast ({MENU_PRICES.avocado_toast} coins ×2):</strong> Place
+                    a baked Sourdough Loaf on the <strong>Brunch Cutting Board</strong> (
+                    <code>E</code> / <code>Enter</code>) &amp; slice with Action 1 (<code>Q</code> /{' '}
+                    <code>/</code>) for <strong>2 portions</strong>!
+                  </div>
+                </div>
+                <div className="control-row">
+                  <div>
+                    <strong>★ Sweet Spot, Spills &amp; VIP Critic:</strong> Tap Pickup/Action inside
+                    the <strong>gold ring zone (68%–96%)</strong> while brewing, whisking, kneading,
+                    or slicing for a <strong>★ Perfect (+3 coins &amp; +1 ♥)</strong> early pull!
+                    Wipe coffee spills with Action 1 (<code>Q</code> / <code>/</code>), wash Dirty
+                    Trays at the Sink, refill stations with a Pantry Basket, and impress the{' '}
+                    <strong>12:30 VIP Critic</strong> for +25 coins &amp; a 5-star review!
                   </div>
                 </div>
               </div>

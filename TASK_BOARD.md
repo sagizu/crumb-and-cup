@@ -119,3 +119,18 @@
 | S7-5 | `code-reviewer` | Audit Busboy AI pathing, zero-soft-lock tray/restock rules, GPU disposal, and 60 FPS performance | Clean `PASS` sign-off | DONE |
 | S7-6 | `playtester` | Blind live browser playtest verifying Mute bug fix, tray washing at Sink, Pantry Basket restock, Rush Hour pacing, and Busboy Helper clearing tables live | Zero P0/P1 blockers | DONE |
 | S7-7 | `qa-engineer` | Run `typecheck`, `test`, `build`, verify live screenshots, push to GitHub, and confirm CI green | All tests, screenshots, and CI green | DONE |
+
+---
+
+## Sprint 8 — Active Craft, Cold & Matcha Bar, Brunch Board, VIP Critic, Spills & Snappy 3.5-Min Days (Milestone 8)
+**Goal:** Deliver a major leap in moment-to-moment gameplay variety, tactile skill, and lively daily pacing (staying 100% realistic — no arcade Dash): **Barista & Chef Sweet Spot (`★ Perfect!`)**, **Cold & Matcha Bar (`🧊 Iced Latte`, `🍵 Iced Matcha`)**, **Brunch Cutting Board (`🥑 Avocado Toast` ×2 per Sourdough Loaf)**, **snappy 3.5-min default day (`3.5 / 5 / 8 min`)**, **Morning Cyclist Wave (`08:35`)**, **VIP Coffee Critic (`12:30`) with End-of-Day Review**, and **wipeable Coffee Spills**.
+
+| ID | Agent | Task | Definition of Done | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| S8-1 | `project-manager` | Define Sprint 8 scope in `TASK_BOARD.md` & update day-length options in `AGENTS.md` | Sprint 8 tracked cleanly | DONE |
+| S8-2 | `game-designer` | Expand menu to 7 items (`iced_latte`, `iced_matcha`, `avocado_toast`), add `cold_bar` & `prep_board` to cart layout, define Sweet Spot bonus (`+3c, +♥`), snappy `210/300/480s` day lengths, VIP Critic rewards, and Spill constants in `types.ts` & `config.ts` | Balanced 7-item menu & roomy cart layout exported | DONE |
+| S8-3 | `game-developer` | Implement Sweet Spot early-pull mastery (`perfect: true`), `cold_bar` (Ice Cup, Iced Latte, Iced Matcha), `prep_board` (Sourdough → 2× Avocado Toast), Morning Cyclists (`08:35`), VIP Critic (`12:30` + review), and wipeable Spills in `engine.ts` + Vitest tests | Pure `engine.ts` + comprehensive Sprint 8 tests pass | DONE |
+| S8-4 | `ui-ux-artist` | Render 3D Cold & Matcha Bar, 3D Brunch Cutting Board, 3D Iced Latte / Matcha / Avo Toast / Ice Cup items, golden Sweet Spot progress ring, 3D VIP Critic (beret + scarf), 3D Coffee Spills, and update Order Bubbles / Ticket Rail / Prompts / Critic Review card | Visually distinct stations, items, and live events at 60 FPS | DONE |
+| S8-5 | `code-reviewer` | Audit Sprint 8 architecture, 60 FPS GPU disposal (spill meshes, new stations, Sweet Spot ring), and edge cases | Clean `PASS` sign-off | DONE |
+| S8-6 | `playtester` | Blind live browser playtest verifying Cold Bar, Brunch Board, Sweet Spot pull, VIP Critic visit, Spill wiping, and snappy 3.5-min pacing | Zero P0/P1 blockers | DONE |
+| S8-7 | `qa-engineer` | Run `typecheck`, `test`, `build`, verify live screenshots, push to GitHub, and confirm CI green | All tests, screenshots, and CI green | DONE |

@@ -2,7 +2,7 @@ export type PlayerId = 1 | 2;
 
 export type InputMode = 'keyboard' | 'gamepad';
 
-export type DayDurationSeconds = 480 | 600 | 720;
+export type DayDurationSeconds = 210 | 300 | 480;
 
 export type GameDifficulty = 'cozy' | 'bustling';
 
@@ -23,17 +23,23 @@ export type StationKind =
   | 'sink'
   | 'compost'
   | 'supply_crate'
+  | 'cold_bar'
+  | 'prep_board'
   | 'open_sign';
 
 export type MenuItemKind =
   | 'espresso_cup'
   | 'latte_cup'
+  | 'iced_latte'
+  | 'iced_matcha'
   | 'croissant'
-  | 'sourdough_loaf';
+  | 'sourdough_loaf'
+  | 'avocado_toast';
 
 export type ItemKind =
   | 'ground_coffee'
   | 'steamed_milk'
+  | 'ice_cup'
   | 'croissant_tray_raw'
   | 'croissant_tray_baked'
   | 'sourdough_dough'
@@ -47,6 +53,8 @@ export interface HeldItem {
   warm?: boolean;
   /** Seconds remaining for "fresh from the oven" warm bonus (0 = gently cooled, never burned) */
   warmTimer?: number;
+  /** True when crafted via Barista/Chef Sweet Spot timing (+3 coins, +1 Cozy Heart!) */
+  perfect?: boolean;
 }
 
 export interface Vec2 {
@@ -81,6 +89,8 @@ export interface StationState {
   processDuration: number;
   /** Output item that appears when primary process finishes (null for sink wash) */
   processingOutput: ItemKind | null;
+  /** Preserves ★ Artisan Perfect status across multi-stage stations (e.g. Dough -> Oven, Espresso -> Latte/Iced Latte) */
+  processingPerfect?: boolean;
   /** Built-in milk steam wand progress on the merged Espresso & Steam Bar (0..1) */
   steamProgress: number;
   /** Duration of active milk steaming on the side wand (0 when idle) */
@@ -89,10 +99,12 @@ export interface StationState {
   steamReady: boolean;
   /** True while sink is washing a cup or tray */
   isWashing: boolean;
-  /** Remaining ingredient stock (beans on grinder, milk on espresso bar, flour on dough bench; 0 = needs restock) */
+  /** Remaining ingredient stock (beans on grinder, milk on espresso bar, flour on dough bench, ice/matcha on cold bar) */
   stock: number;
   /** Maximum ingredient stock for this station (0 for stations that do not consume supplies) */
   maxStock: number;
+  /** Extra ready slices stacked on the Brunch Cutting Board (e.g. 2nd Avocado Toast slice from 1 loaf!) */
+  extraSlices: number;
   /** Visual feedback timer (0..1) when an action is performed */
   actionPulse: number;
   /** Station-specific cozy state (e.g., watered planter, filled dog bowl, open sign) */
@@ -188,6 +200,15 @@ export interface CustomerState {
   /** True if guest waved goodbye politely after generous waiting window (zero anger/penalty) */
   politeDeparted: boolean;
   hasDog: boolean;
+  /** True for the daily visiting VIP Coffee Critic (beret + big tip + End-of-Day review!) */
+  isVip?: boolean;
+}
+
+export interface SpillState {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
 }
 
 export interface DogState {
@@ -222,6 +243,8 @@ export interface PlayerState {
   highlightedStationId: string | null;
   /** Dog currently within cozy petting range */
   highlightedDogId: number | null;
+  /** Nearby coffee spill puddle ready to wipe up */
+  highlightedSpillId: number | null;
   /** Most recently used input device for dynamic on-screen key prompts */
   inputMode: InputMode;
   /** Brief animation timer on pickup/action */
@@ -417,6 +440,13 @@ export interface GameState {
   maxTrays: number;
   /** True during Morning (08:30–10:30) or Afternoon (15:30–17:30) Rush Hours */
   isRushHour: boolean;
+  /** Live daily event tracking (Morning Cyclists @ 08:30, VIP Critic @ 12:30) */
+  cyclistWaveTriggered: boolean;
+  vipVisitedToday: boolean;
+  criticReview: string | null;
+  /** Wipeable coffee puddles on deck/patio during busy rushes */
+  spills: SpillState[];
+  nextSpillId: number;
   /** Autonomous 3D Busboy / Dishwasher Helper once `busboy_helper` upgrade is unlocked */
   busboy: BusboyState | null;
   isOpen: boolean;

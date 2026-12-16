@@ -19,11 +19,20 @@ import type {
 const VALID_UPGRADES = new Set<string>(UPGRADE_CATALOG.map((u) => u.id));
 const PROP_DEF_BY_KIND = new Map(YARD_PROP_CATALOG.map((p) => [p.kind, p]));
 
-function sanitizeSettings(raw: Partial<GameSettings> | undefined): GameSettings {
+export function sanitizeSettings(
+  raw: (Partial<Omit<GameSettings, 'dayDurationSeconds'>> & { dayDurationSeconds?: number }) | undefined,
+): GameSettings {
   const dur = raw?.dayDurationSeconds;
+  let dayDurationSeconds: GameSettings['dayDurationSeconds'] = DEFAULT_DAY_DURATION;
+  if (dur === 210 || dur === 300 || dur === 480) {
+    dayDurationSeconds = dur;
+  } else if (dur === 600) {
+    dayDurationSeconds = 300;
+  } else if (dur === 720) {
+    dayDurationSeconds = 480;
+  }
   return {
-    dayDurationSeconds:
-      dur === 480 || dur === 600 || dur === 720 ? dur : DEFAULT_DAY_DURATION,
+    dayDurationSeconds,
     muted: Boolean(raw?.muted),
     difficulty: raw?.difficulty === 'bustling' ? 'bustling' : 'cozy',
   };
