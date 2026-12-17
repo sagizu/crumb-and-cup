@@ -22,19 +22,24 @@ interface OrderTicketRailProps {
   tickets: readonly OrderTicketSnapshot[];
   p1Held: ItemKind | null;
   p2Held: ItemKind | null;
+  layoutMode?: 'isometric' | 'fp-vertical' | 'fp-horizontal';
 }
 
 export function OrderTicketRail({
   tickets,
   p1Held,
   p2Held,
+  layoutMode = 'isometric',
 }: OrderTicketRailProps) {
   // Track single-use held highlight across the whole queue so P1 & P2 match distinct tickets cleanly
   let p1Used = false;
   let p2Used = false;
 
   return (
-    <aside className="order-ticket-rail" aria-label="Digital Order Board">
+    <aside
+      className={`order-ticket-rail${layoutMode === 'fp-vertical' ? ' centered' : ''}${layoutMode === 'fp-horizontal' ? ' fp-horizontal' : ''}`}
+      aria-label="Digital Order Board"
+    >
       <div className="ticket-rail-badge">📟 Orders</div>
       {tickets.length === 0 ? (
         <div className="ticket-empty-pill">All caught up — cozy calm ☕</div>

@@ -134,3 +134,17 @@
 | S8-5 | `code-reviewer` | Audit Sprint 8 architecture, 60 FPS GPU disposal (spill meshes, new stations, Sweet Spot ring), and edge cases | Clean `PASS` sign-off | DONE |
 | S8-6 | `playtester` | Blind live browser playtest verifying Cold Bar, Brunch Board, Sweet Spot pull, VIP Critic visit, Spill wiping, and snappy 3.5-min pacing | Zero P0/P1 blockers | DONE |
 | S8-7 | `qa-engineer` | Run `typecheck`, `test`, `build`, verify live screenshots, push to GitHub, and confirm CI green | All tests, screenshots, and CI green | DONE |
+
+---
+
+## Sprint 9 — Phase 1: First-Person Split-Screen Local Co-op Vertical Slice (Milestone 9)
+**Goal:** Bring players right inside the sunlit coffee cart in **2-Player First-Person Split-Screen POV**, tuned first-class for **2 Dual-Stick Gamepads** (plus P1 Mouse+Keyboard & Shared Keyboard with Guided Quick-Flip), with a live **1-click Camera Mode toggle (`POV Split` ↔ `Isometric`)** and **Split Layout toggle (`Left/Right` ↔ `Top/Bottom`)** — reusing 100% of our pure `engine.ts` simulation!
+
+| ID | Agent | Task | Definition of Done | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| S9-1 | `project-manager` | Define Sprint 9 Phase 1 Vertical Slice scope in `TASK_BOARD.md` | Sprint 9 tracked cleanly | DONE |
+| S9-2 | `game-developer` | Add `cameraMode`, `splitLayout`, `yaw`/`pitch`/`quickTurnTargetYaw`, camera-relative FP movement, soft co-op aisle separation, pure 3D ray+cone targeting (`findFirstPersonTarget`), and dual-stick/mouse/quick-turn `input.ts` | Pure `engine.ts` + Vitest tests cover FP movement, look, quick-turn & 3D targeting | DONE |
+| S9-3 | `ui-ux-artist` | Implement dual-camera `setViewport`/`setScissor` split-screen in `renderer.ts` (single shadow pass, `THREE.Layers` self-body culling, `clearDepth()` 1st-person hands + held item viewmodels, friendly customer eye/smile accents), per-viewport reticles, split prompts, shared order rail in POV, and HUD/Settings toggles | Smooth 60 FPS split-screen POV with crisp readability & zero visual clutter | DONE |
+| S9-4 | `code-reviewer` | Audit dual-camera GPU budget, viewmodel disposal, pure `engine.ts` boundary, and control ergonomics | Clean `PASS` sign-off | DONE |
+| S9-5 | `playtester` | Live browser playtest in First-Person Split-Screen (`1280×680`), testing P1/P2 split viewports, 180° flip, crafting, customer sightlines, Isometric toggle, and Top/Bottom split toggle | Zero console/WebGL errors & verified screenshots | DONE |
+| S9-6 | `qa-engineer` | Run `typecheck`, `test`, `build`, push to GitHub, and confirm CI green | All tests, screenshots, and CI green | DONE |

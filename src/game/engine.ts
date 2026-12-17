@@ -54,6 +54,7 @@ import {
 } from './pathfinding';
 import type {
   BusboyState,
+  CameraMode,
   CustomerState,
   DayDurationSeconds,
   DayMedal,
@@ -79,6 +80,7 @@ import type {
   SoundEvent,
   SoundEventKind,
   SpillState,
+  SplitLayout,
   StationState,
   UpgradeId,
   Vec2,
@@ -343,14 +345,21 @@ function resolveCircleRectCollision(player: PlayerState, rect: Rect): void {
   else player.y = rect.y + rect.h + player.radius;
 }
 
-function resolvePlayerSeparation(p1: PlayerState, p2: PlayerState): void {
+function resolvePlayerSeparation(
+  p1: PlayerState,
+  p2: PlayerState,
+  firstPerson = false,
+): void {
   const dx = p2.x - p1.x;
   const dy = p2.y - p1.y;
-  const minDist = p1.radius + p2.radius - 4;
+  // In First-Person inside the cart aisle, keep separation ultra-soft so co-op partners never wedge each other!
+  const minDist = firstPerson
+    ? p1.radius + p2.radius - 14
+    : p1.radius + p2.radius - 4;
   const dist = Math.hypot(dx, dy);
 
   if (dist > 0.001 && dist < minDist) {
-    const push = (minDist - dist) * 0.5;
+    const push = (minDist - dist) * (firstPerson ? 0.25 : 0.5);
     const nx = dx / dist;
     const ny = dy / dist;
     p1.x -= nx * push;
@@ -472,6 +481,120 @@ export function findSmartSnapStation(
   }
 
   return best;
+}
+
+function rayIntersectExpandedRect(
+  ox: number,
+  oy: number,
+  dx: number,
+  dy: number,
+  rect: Rect,
+  pad: number,
+  maxDist: number,
+): number | null {
+  const minX = rect.x - pad;
+  const maxX = rect.x + rect.w + pad;
+  const minY = rect.y - pad;
+  const maxY = rect.y + rect.h + pad;
+
+  let tMin = 0;
+  let tMax = maxDist;
+
+  if (Math.abs(dx) < 1e-6) {
+    if (ox < minX || ox > maxX) return null;
+  } else {
+    const inv = 1 / dx;
+    let t1 = (minX - ox) * inv;
+    let t2 = (maxX - ox) * inv;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+    }
+    tMin = Math.max(tMin, t1);
+    tMax = Math.min(tMax, t2);
+    if (tMin > tMax) return null;
+  }
+
+  if (Math.abs(dy) < 1e-6) {
+    if (oy < minY || oy > maxY) return null;
+  } else {
+    const inv = 1 / dy;
+    let t1 = (minY - oy) * inv;
+    let t2 = (maxY - oy) * inv;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+    }
+    tMin = Math.max(tMin, t1);
+    tMax = Math.min(tMax, t2);
+    if (tMin > tMax) return null;
+  }
+
+  return tMin <= maxDist ? tMin : null;
+}
+
+/**
+ * Pure First-Person targeting: casts the player's horizontal gaze ray against padded station AABBs
+ * (reticle magnetism so players never pixel-hunt!) with a generous close-range angular cone fallback.
+ */
+export function findFirstPersonTarget(
+  player: PlayerState,
+  stations: readonly StationState[],
+): StationState | null {
+  const FP_REACH = 128; // ~3.2m cozy barista reach
+  const fMag = Math.hypot(player.facingX, player.facingY);
+  const dx = fMag > 0.001 ? player.facingX / fMag : Math.sin(player.yaw);
+  const dy = fMag > 0.001 ? player.facingY / fMag : Math.cos(player.yaw);
+
+  // 1. Direct magnetic ray hit along reticle direction
+  let bestRayStation: StationState | null = null;
+  let bestRayDist = Infinity;
+  for (const station of stations) {
+    const bodyDist = distancePointToRect(player.x, player.y, station);
+    if (bodyDist > FP_REACH) continue;
+    const hitT = rayIntersectExpandedRect(
+      player.x,
+      player.y,
+      dx,
+      dy,
+      station,
+      12,
+      FP_REACH,
+    );
+    if (hitT !== null) {
+      // Slightly prefer stations the player is physically close to
+      const score = hitT * 0.65 + bodyDist * 0.35;
+      if (score < bestRayDist) {
+        bestRayDist = score;
+        bestRayStation = station;
+      }
+    }
+  }
+  if (bestRayStation) return bestRayStation;
+
+  // 2. Generous magnetic gaze cone fallback within close barista reach
+  let bestConeStation: StationState | null = null;
+  let bestConeScore = Infinity;
+  for (const station of stations) {
+    const bodyDist = distancePointToRect(player.x, player.y, station);
+    if (bodyDist > 88) continue;
+    const cx = clamp(player.x, station.x, station.x + station.w);
+    const cy = clamp(player.y, station.y, station.y + station.h);
+    const toX = cx - player.x;
+    const toY = cy - player.y;
+    const d = Math.hypot(toX, toY);
+    const dot = d > 0.001 ? (toX * dx + toY * dy) / d : 1;
+    if (dot < 0.42) continue;
+    const score = bodyDist - dot * 32;
+    if (score < bestConeScore) {
+      bestConeScore = score;
+      bestConeStation = station;
+    }
+  }
+
+  return bestConeStation;
 }
 
 function findNearestDog(player: PlayerState, dogs: readonly DogState[]): DogState | null {
@@ -3742,6 +3865,10 @@ export function createInitialState(
     muted: overrides?.muted ?? saved?.settings.muted ?? false,
     difficulty:
       overrides?.difficulty ?? saved?.settings.difficulty ?? 'cozy',
+    cameraMode:
+      overrides?.cameraMode ?? saved?.settings.cameraMode ?? 'first_person',
+    splitLayout:
+      overrides?.splitLayout ?? saved?.settings.splitLayout ?? 'vertical',
   };
 
   const startMinutes =
@@ -3797,6 +3924,9 @@ export function createInitialState(
       radius: PLAYER_RADIUS,
       facingX: 0,
       facingY: 1,
+      yaw: 0,
+      pitch: -0.16,
+      quickTurnTargetYaw: null,
       moving: false,
       walkCycle: 0,
       heldItem: null,
@@ -3816,6 +3946,9 @@ export function createInitialState(
       radius: PLAYER_RADIUS,
       facingX: 0,
       facingY: 1,
+      yaw: 0,
+      pitch: -0.16,
+      quickTurnTargetYaw: null,
       moving: false,
       walkCycle: 0,
       heldItem: null,
@@ -3939,7 +4072,10 @@ export function createInitialState(
   }
 
   for (const player of state.players) {
-    const snap = findSmartSnapStation(player, state.stations);
+    const snap =
+      settings.cameraMode === 'first_person'
+        ? findFirstPersonTarget(player, state.stations)
+        : findSmartSnapStation(player, state.stations);
     player.highlightedStationId = snap?.id ?? null;
   }
 
@@ -3964,16 +4100,86 @@ export function setDifficulty(
   state.settings.difficulty = difficulty;
 }
 
+export function setCameraMode(state: GameState, mode: CameraMode): void {
+  state.settings.cameraMode = mode;
+  // Sync yaw to current facing direction when entering First-Person so camera starts seamlessly
+  if (mode === 'first_person') {
+    for (const p of state.players) {
+      p.yaw = Math.atan2(p.facingX, p.facingY);
+      p.pitch = -0.16;
+      p.quickTurnTargetYaw = null;
+    }
+  }
+}
+
+export function setSplitLayout(state: GameState, layout: SplitLayout): void {
+  state.settings.splitLayout = layout;
+}
+
+const FP_LOOK_YAW_SPEED = 2.55; // rad/sec for Right Stick / keyboard turn
+const FP_LOOK_PITCH_SPEED = 1.65;
+const FP_MOUSE_SENSITIVITY = 0.0024;
+const FP_PITCH_MIN = -0.68;
+const FP_PITCH_MAX = 0.48;
+
 function stepPlayerMovement(
   player: PlayerState,
   input: PlayerInputFrame,
   stations: readonly StationState[],
   props: readonly YardProp[],
   spills: readonly SpillState[],
+  cameraMode: CameraMode,
   dt: number,
 ): void {
   if (input.inputMode) {
     player.inputMode = input.inputMode;
+  }
+
+  const isFirstPerson = cameraMode === 'first_person';
+
+  if (isFirstPerson) {
+    // Smooth 180° Quick-Turn (B/LB/RB on gamepad, R / Comma on keyboard) to flip between Counter & Appliances!
+    if (input.quickTurnPressed) {
+      const baseYaw = player.quickTurnTargetYaw ?? player.yaw;
+      player.quickTurnTargetYaw = baseYaw + Math.PI;
+    }
+
+    const lookX = input.lookX ?? 0;
+    const lookY = input.lookY ?? 0;
+    const mouseDx = input.mouseDeltaX ?? 0;
+    const mouseDy = input.mouseDeltaY ?? 0;
+    let yawChanged = false;
+
+    if (Math.abs(lookX) > 0.001 || Math.abs(mouseDx) > 0.001) {
+      player.quickTurnTargetYaw = null; // Manual look cancels auto-flip smoothly
+      player.yaw -= lookX * FP_LOOK_YAW_SPEED * dt;
+      player.yaw -= mouseDx * FP_MOUSE_SENSITIVITY;
+      yawChanged = true;
+    }
+
+    if (player.quickTurnTargetYaw !== null) {
+      const diff = player.quickTurnTargetYaw - player.yaw;
+      const step = Math.sign(diff) * Math.min(Math.abs(diff), dt * 15.5);
+      player.yaw += step;
+      yawChanged = true;
+      if (Math.abs(player.quickTurnTargetYaw - player.yaw) < 0.01) {
+        player.yaw = player.quickTurnTargetYaw;
+        player.quickTurnTargetYaw = null;
+      }
+    }
+
+    if (Math.abs(lookY) > 0.001 || Math.abs(mouseDy) > 0.001) {
+      player.pitch = clamp(
+        player.pitch - lookY * FP_LOOK_PITCH_SPEED * dt - mouseDy * FP_MOUSE_SENSITIVITY,
+        FP_PITCH_MIN,
+        FP_PITCH_MAX,
+      );
+    }
+
+    if (yawChanged) {
+      player.facingX = Math.sin(player.yaw);
+      player.facingY = Math.cos(player.yaw);
+    }
   }
 
   let mx = input.moveX;
@@ -3989,14 +4195,31 @@ function stepPlayerMovement(
       (sp) => Math.hypot(sp.x - player.x, sp.y - player.y) < sp.radius + 8,
     );
     const speed = inSpill ? PLAYER_SPEED * 0.74 : PLAYER_SPEED;
-    player.x += mx * speed * dt;
-    player.y += my * speed * dt;
-    player.facingX = mx / Math.max(mag, 1);
-    player.facingY = my / Math.max(mag, 1);
-    const fMag = Math.hypot(player.facingX, player.facingY);
-    if (fMag > 0.001) {
-      player.facingX /= fMag;
-      player.facingY /= fMag;
+
+    if (isFirstPerson) {
+      // Camera-relative movement: moveY = -1 is forward along (sin(yaw), cos(yaw)), moveX = +1 is right strafe (-cos(yaw), sin(yaw))
+      const fwdX = Math.sin(player.yaw);
+      const fwdY = Math.cos(player.yaw);
+      const rightX = -Math.cos(player.yaw);
+      const rightY = Math.sin(player.yaw);
+      const forwardInput = -my;
+      const worldVx = fwdX * forwardInput + rightX * mx;
+      const worldVy = fwdY * forwardInput + rightY * mx;
+      player.x += worldVx * speed * dt;
+      player.y += worldVy * speed * dt;
+      player.facingX = fwdX;
+      player.facingY = fwdY;
+    } else {
+      player.x += mx * speed * dt;
+      player.y += my * speed * dt;
+      player.facingX = mx / Math.max(mag, 1);
+      player.facingY = my / Math.max(mag, 1);
+      const fMag = Math.hypot(player.facingX, player.facingY);
+      if (fMag > 0.001) {
+        player.facingX /= fMag;
+        player.facingY /= fMag;
+      }
+      player.yaw = Math.atan2(player.facingX, player.facingY);
     }
     player.moving = true;
     player.walkCycle += dt * 10;
@@ -4094,9 +4317,26 @@ export function stepGame(
   }
 
   // 1. Move both players + gently cool held warm pastries
-  stepPlayerMovement(state.players[0], input.p1, state.stations, state.yardProps, state.spills, dt);
-  stepPlayerMovement(state.players[1], input.p2, state.stations, state.yardProps, state.spills, dt);
-  resolvePlayerSeparation(state.players[0], state.players[1]);
+  const isFirstPerson = state.settings.cameraMode === 'first_person' && !state.decorMode;
+  stepPlayerMovement(
+    state.players[0],
+    input.p1,
+    state.stations,
+    state.yardProps,
+    state.spills,
+    isFirstPerson ? 'first_person' : 'isometric',
+    dt,
+  );
+  stepPlayerMovement(
+    state.players[1],
+    input.p2,
+    state.stations,
+    state.yardProps,
+    state.spills,
+    isFirstPerson ? 'first_person' : 'isometric',
+    dt,
+  );
+  resolvePlayerSeparation(state.players[0], state.players[1], isFirstPerson);
   tickWarmth(state.players[0].heldItem, dt);
   tickWarmth(state.players[1].heldItem, dt);
 
@@ -4119,7 +4359,9 @@ export function stepGame(
     const player = state.players[i];
     const pInput = inputs[i];
     const prevSnapId = player.highlightedStationId;
-    const snapped = findSmartSnapStation(player, state.stations);
+    const snapped = isFirstPerson
+      ? findFirstPersonTarget(player, state.stations)
+      : findSmartSnapStation(player, state.stations);
     const nearbyDog = findNearestDog(player, state.dogs);
     const nearbySpill = findNearestSpill(player, state.spills);
     player.highlightedStationId = snapped?.id ?? null;

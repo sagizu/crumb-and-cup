@@ -6,6 +6,10 @@ export type DayDurationSeconds = 210 | 300 | 480;
 
 export type GameDifficulty = 'cozy' | 'bustling';
 
+export type CameraMode = 'first_person' | 'isometric';
+
+export type SplitLayout = 'vertical' | 'horizontal';
+
 export type DayMedal = 'none' | 'bronze' | 'silver' | 'gold';
 
 export type DayPeriod = 'morning' | 'midday' | 'afternoon' | 'sunset';
@@ -236,6 +240,12 @@ export interface PlayerState {
   radius: number;
   facingX: number;
   facingY: number;
+  /** First-Person horizontal look angle in radians (0 = +Z South toward counter, PI = -Z North toward espresso bar) */
+  yaw: number;
+  /** First-Person vertical look pitch in radians (negative looks slightly down at counter workspace) */
+  pitch: number;
+  /** Smooth 180° quick-turn target yaw when flipping between back wall & serving window (null when not auto-turning) */
+  quickTurnTargetYaw: number | null;
   moving: boolean;
   walkCycle: number;
   heldItem: HeldItem | null;
@@ -256,6 +266,14 @@ export interface PlayerState {
 export interface PlayerInputFrame {
   moveX: number;
   moveY: number;
+  /** Optional First-Person look rate (-1..1 from Right Stick or keyboard turn keys) */
+  lookX?: number;
+  lookY?: number;
+  /** Optional raw Pointer Lock mouse pixel deltas for P1 First-Person look */
+  mouseDeltaX?: number;
+  mouseDeltaY?: number;
+  /** Tap B/LB/RB or R/Comma to smoothly flip 180° between Back Appliances & Front Serving Window */
+  quickTurnPressed?: boolean;
   pickupPressed: boolean;
   actionPressed: boolean;
   secondaryActionPressed?: boolean;
@@ -401,6 +419,8 @@ export interface GameSettings {
   dayDurationSeconds: DayDurationSeconds;
   muted: boolean;
   difficulty: GameDifficulty;
+  cameraMode: CameraMode;
+  splitLayout: SplitLayout;
 }
 
 export interface InitialStateOptions extends Partial<GameSettings> {

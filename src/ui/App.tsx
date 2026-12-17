@@ -24,10 +24,12 @@ import {
   getPlayerPrompt,
   moveYardItem,
   selectDecorItem,
+  setCameraMode,
   setDayDuration,
   setDecorMode,
   setDifficulty,
   setMuted,
+  setSplitLayout,
   startNextDay,
   stepGame,
   type OrderTicketSnapshot,
@@ -36,13 +38,17 @@ import { InputManager } from '../game/input';
 import { CrumbAndCupRenderer } from '../game/renderer';
 import { clearSavedGame, loadSavedGame, persistSavedGame } from '../game/save';
 import type {
+  CameraMode,
   DayDurationSeconds,
   DayMedal,
   GameDifficulty,
   GameState,
+  HeldItem,
+  InputMode,
   ItemKind,
   MenuItemKind,
   PlayerStationPrompt,
+  SplitLayout,
   UpgradeId,
   YardPropKind,
 } from '../game/types';
@@ -51,6 +57,7 @@ import {
   type ProjectedOrderBubble,
 } from './CustomerOrderBubbles';
 import { OrderTicketRail } from './OrderTicketRail';
+import { SplitScreenHud } from './SplitScreenHud';
 import { StationPrompts } from './StationPrompts';
 import './App.css';
 
@@ -88,6 +95,8 @@ function readUrlParams(): {
   startHour?: number;
   endOfDay: boolean;
   bonusCoins: number;
+  cameraMode?: CameraMode;
+  splitLayout?: SplitLayout;
 } {
   try {
     const params = new URLSearchParams(window.location.search);
@@ -95,6 +104,8 @@ function readUrlParams(): {
     const parsedHour = sh !== null ? Number(sh) : NaN;
     const bc = params.get('bonusCoins');
     const parsedCoins = bc !== null ? Number(bc) : 0;
+    const viewParam = params.get('view');
+    const splitParam = params.get('split');
     return {
       startHour: Number.isFinite(parsedHour) ? parsedHour : undefined,
       endOfDay: params.get('endOfDay') === '1',
@@ -102,6 +113,18 @@ function readUrlParams(): {
         Number.isFinite(parsedCoins) && parsedCoins > 0
           ? Math.floor(parsedCoins)
           : 0,
+      cameraMode:
+        viewParam === 'iso'
+          ? 'isometric'
+          : viewParam === 'fp'
+            ? 'first_person'
+            : undefined,
+      splitLayout:
+        splitParam === 'horizontal'
+          ? 'horizontal'
+          : splitParam === 'vertical'
+            ? 'vertical'
+            : undefined,
     };
   } catch {
     return { endOfDay: false, bonusCoins: 0 };
@@ -120,6 +143,8 @@ export function App() {
     const initial = createInitialState({
       savedData,
       startHour: urlOpts.endOfDay ? 19 : urlOpts.startHour,
+      cameraMode: urlOpts.cameraMode,
+      splitLayout: urlOpts.splitLayout,
     });
     if (urlOpts.bonusCoins > 0) {
       initial.coins += urlOpts.bonusCoins;
@@ -146,6 +171,21 @@ export function App() {
     null,
     null,
   ]);
+  const [heldItems, setHeldItems] = useState<[HeldItem | null, HeldItem | null]>([
+    null,
+    null,
+  ]);
+  const [inputModes, setInputModes] = useState<[InputMode, InputMode]>([
+    'keyboard',
+    'keyboard',
+  ]);
+  const [cameraMode, setCameraModeState] = useState<CameraMode>(
+    stateRef.current.settings.cameraMode,
+  );
+  const [splitLayout, setSplitLayoutState] = useState<SplitLayout>(
+    stateRef.current.settings.splitLayout,
+  );
+  const [pointerLocked, setPointerLocked] = useState<boolean>(false);
   const [dayDuration, setDayDurationState] = useState<DayDurationSeconds>(
     stateRef.current.settings.dayDurationSeconds,
   );
@@ -203,9 +243,28 @@ export function App() {
         }
       }
     };
+    const onPointerLockChange = () => {
+      setPointerLocked(Boolean(document.pointerLockElement));
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    document.addEventListener('pointerlockchange', onPointerLockChange);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerlockchange', onPointerLockChange);
+    };
   }, []);
+
+  // Automatically release Pointer Lock whenever modals, End-of-Day, Decor Mode, or Isometric view become active
+  useEffect(() => {
+    const inLiveFp =
+      cameraMode === 'first_person' &&
+      modal === 'none' &&
+      !hud.dayEnded &&
+      !hud.decorMode;
+    if (!inLiveFp && document.pointerLockElement) {
+      document.exitPointerLock?.();
+    }
+  }, [cameraMode, modal, hud.dayEnded, hud.decorMode]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -229,6 +288,7 @@ export function App() {
     let lastPromptSig = '';
     let lastBubbleSig = '';
     let lastTicketSig = '';
+    let lastHeldSig = '';
     const initialHint = stateRef.current.statusHint;
 
     const frame = (now: number) => {
@@ -241,6 +301,9 @@ export function App() {
 
       if (state.dayEnded && !wasDayEnded) {
         wasDayEnded = true;
+        if (document.pointerLockElement) {
+          document.exitPointerLock?.();
+        }
         persistSavedGame(state);
       } else if (!state.dayEnded) {
         wasDayEnded = false;
@@ -270,34 +333,54 @@ export function App() {
           setPlayerPrompts([p1Prompt, p2Prompt]);
         }
 
-        // Razor-sharp HTML/CSS order bubbles projected cleanly below waiting counter customers (over the open patio, never hiding players!)
-        const nextBubbles: ProjectedOrderBubble[] = [];
-        let bubbleSig = '';
-        for (const c of state.customers) {
-          if (c.phase !== 'waiting_at_counter') continue;
-          const yOffset = c.companions.length > 0 ? 56 : 32;
-          const screen = renderer.projectToScreen(c.x, c.y + yOffset, 0);
-          const sx = Math.round(screen.x);
-          const sy = Math.round(screen.y);
-          nextBubbles.push({
-            customerId: c.id,
-            partyKind: c.partyKind,
-            partyLabel: c.partyLabel,
-            isVip: Boolean(c.isVip),
-            items: c.orderItems.map((e) => ({ ...e })),
-            screenX: sx,
-            screenY: sy,
-          });
-          bubbleSig += `${c.id}:${c.isVip ? 1 : 0}:${sx},${sy}:${c.orderItems.map((e) => `${e.item}${e.done ? 1 : 0}`).join(',')}|`;
+        // Update Digital Order Board tickets (always shown in First-Person POV for zero tunnel-vision, or in Isometric when `order_board` is owned!)
+        const isFpView = state.settings.cameraMode === 'first_person' && !state.decorMode;
+
+        // Razor-sharp HTML/CSS order bubbles (only projected in Isometric view — FP uses 3D head icons + shared Order Rail!)
+        if (!isFpView) {
+          const nextBubbles: ProjectedOrderBubble[] = [];
+          let bubbleSig = '';
+          for (const c of state.customers) {
+            if (c.phase !== 'waiting_at_counter') continue;
+            const yOffset = c.companions.length > 0 ? 56 : 32;
+            const screen = renderer.projectToScreen(c.x, c.y + yOffset, 0);
+            const sx = Math.round(screen.x);
+            const sy = Math.round(screen.y);
+            nextBubbles.push({
+              customerId: c.id,
+              partyKind: c.partyKind,
+              partyLabel: c.partyLabel,
+              isVip: Boolean(c.isVip),
+              items: c.orderItems.map((e) => ({ ...e })),
+              screenX: sx,
+              screenY: sy,
+            });
+            bubbleSig += `${c.id}:${c.isVip ? 1 : 0}:${sx},${sy}:${c.orderItems.map((e) => `${e.item}${e.done ? 1 : 0}`).join(',')}|`;
+          }
+          if (bubbleSig !== lastBubbleSig) {
+            lastBubbleSig = bubbleSig;
+            setOrderBubbles(nextBubbles);
+          }
+        } else if (lastBubbleSig !== '') {
+          lastBubbleSig = '';
+          setOrderBubbles([]);
         }
-        if (bubbleSig !== lastBubbleSig) {
-          lastBubbleSig = bubbleSig;
-          setOrderBubbles(nextBubbles);
+        const p1HeldObj = state.players[0].heldItem;
+        const p2HeldObj = state.players[1].heldItem;
+        const p1Mode = state.players[0].inputMode;
+        const p2Mode = state.players[1].inputMode;
+        const heldSig = `${p1HeldObj?.kind ?? ''}:${p1HeldObj?.perfect ? 1 : 0}|${p2HeldObj?.kind ?? ''}:${p2HeldObj?.perfect ? 1 : 0}|${p1Mode}|${p2Mode}`;
+        if (heldSig !== lastHeldSig) {
+          lastHeldSig = heldSig;
+          setHeldItems([
+            p1HeldObj ? { ...p1HeldObj } : null,
+            p2HeldObj ? { ...p2HeldObj } : null,
+          ]);
+          setInputModes([p1Mode, p2Mode]);
         }
 
-        // Update Digital Order Board tickets & live held-item matching when unlocked
-        const hasBoard = state.purchasedUpgrades.includes('order_board');
-        if (!hasBoard) {
+        const showTicketRail = isFpView || state.purchasedUpgrades.includes('order_board');
+        if (!showTicketRail) {
           if (lastTicketSig !== '0') {
             lastTicketSig = '0';
             setOrderTickets([]);
@@ -305,8 +388,8 @@ export function App() {
           }
         } else {
           const nextTickets = getActiveOrderTickets(state);
-          const p1Held = state.players[0].heldItem?.kind ?? null;
-          const p2Held = state.players[1].heldItem?.kind ?? null;
+          const p1Held = p1HeldObj?.kind ?? null;
+          const p2Held = p2HeldObj?.kind ?? null;
           const ticketSig = `1|${p1Held ?? ''}|${p2Held ?? ''}|${nextTickets
             .map(
               (tk) =>
@@ -393,6 +476,9 @@ export function App() {
     return () => {
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', handleResize);
+      if (document.pointerLockElement) {
+        document.exitPointerLock?.();
+      }
       input.detach();
       renderer.dispose();
       rendererRef.current = null;
@@ -423,6 +509,35 @@ export function App() {
     if (stateRef.current) {
       setDifficulty(stateRef.current, nextDiff);
       persistSavedGame(stateRef.current);
+    }
+  };
+
+  const handleSelectCameraMode = (nextMode: CameraMode) => {
+    setCameraModeState(nextMode);
+    if (nextMode !== 'first_person' && document.pointerLockElement) {
+      document.exitPointerLock?.();
+    }
+    if (stateRef.current) {
+      setCameraMode(stateRef.current, nextMode);
+      persistSavedGame(stateRef.current);
+    }
+  };
+
+  const handleSelectSplitLayout = (nextLayout: SplitLayout) => {
+    setSplitLayoutState(nextLayout);
+    if (stateRef.current) {
+      setSplitLayout(stateRef.current, nextLayout);
+      persistSavedGame(stateRef.current);
+    }
+  };
+
+  const handleRequestMouseLook = () => {
+    const canvas = canvasRef.current;
+    if (!canvas || cameraMode !== 'first_person') return;
+    try {
+      Promise.resolve(canvas.requestPointerLock?.()).catch(() => {});
+    } catch {
+      // Ignore browsers that reject Pointer Lock outside a user gesture
     }
   };
 
@@ -480,6 +595,8 @@ export function App() {
     }
     setDayDurationState(fresh.settings.dayDurationSeconds);
     setDifficultyState(fresh.settings.difficulty);
+    setCameraModeState(fresh.settings.cameraMode);
+    setSplitLayoutState(fresh.settings.splitLayout);
     setMutedState(fresh.settings.muted);
     audioRef.current?.setMuted(fresh.settings.muted);
     setConfirmReset(false);
@@ -555,28 +672,45 @@ export function App() {
         onPointerLeave={handleCanvasPointerUp}
       />
 
-      {/* Razor-Sharp HTML/CSS Customer Order Bubbles above the Serving Counter */}
+      {/* Isometric Overlays vs. First-Person Split-Screen HUD */}
       {modal === 'none' && !hud.dayEnded && !hud.decorMode && (
-        <CustomerOrderBubbles bubbles={orderBubbles} />
+        cameraMode === 'first_person' ? (
+          <SplitScreenHud
+            splitLayout={splitLayout}
+            prompts={playerPrompts}
+            heldItems={heldItems}
+            inputModes={inputModes}
+            pointerLocked={pointerLocked}
+            onRequestMouseLook={handleRequestMouseLook}
+          />
+        ) : (
+          <>
+            <CustomerOrderBubbles bubbles={orderBubbles} />
+            <StationPrompts
+              p1Prompt={playerPrompts[0]}
+              p2Prompt={playerPrompts[1]}
+            />
+          </>
+        )
       )}
 
-      {/* Bottom-Corner Docked Contextual Action Prompts (P1 bottom-left, P2 bottom-right — zero overlap with characters!) */}
-      {modal === 'none' && !hud.dayEnded && !hud.decorMode && (
-        <StationPrompts
-          p1Prompt={playerPrompts[0]}
-          p2Prompt={playerPrompts[1]}
-        />
-      )}
-
-      {/* Overcooked-Style Digital Order Ticket Rail (unlocked via Shop upgrade `order_board`) */}
+      {/* Shared Live Order Ticket Rail (Always visible in First-Person POV, or in Isometric with `order_board` upgrade) */}
       {modal === 'none' &&
         !hud.dayEnded &&
         !hud.decorMode &&
-        hud.purchasedUpgrades.includes('order_board') && (
+        (cameraMode === 'first_person' ||
+          hud.purchasedUpgrades.includes('order_board')) && (
           <OrderTicketRail
             tickets={orderTickets}
             p1Held={heldKinds[0]}
             p2Held={heldKinds[1]}
+            layoutMode={
+              cameraMode === 'first_person'
+                ? splitLayout === 'horizontal'
+                  ? 'fp-horizontal'
+                  : 'fp-vertical'
+                : 'isometric'
+            }
           />
         )}
 
@@ -669,6 +803,20 @@ export function App() {
         <div className="hud-group">
           <button
             type="button"
+            className="hud-btn"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              handleSelectCameraMode(
+                cameraMode === 'first_person' ? 'isometric' : 'first_person',
+              );
+            }}
+            aria-label="Toggle Camera View Mode"
+            title="Switch instantly between First-Person Split-Screen POV and Isometric Diorama"
+          >
+            {cameraMode === 'first_person' ? '🎥 POV Split' : '🗺️ Isometric'}
+          </button>
+          <button
+            type="button"
             className="hud-btn icon-only"
             onClick={(e) => {
               e.currentTarget.blur();
@@ -732,7 +880,10 @@ export function App() {
 
       {/* Subtle floating action toast */}
       {hud.statusHint && (!hud.dayEnded || hud.decorMode) && (
-        <div className="toast-anchor" role="status">
+        <div
+          className={`toast-anchor${cameraMode === 'first_person' && !hud.decorMode ? ` fp-toast split-${splitLayout}` : ''}`}
+          role="status"
+        >
           <div className="toast-pill">{hud.statusHint}</div>
         </div>
       )}
@@ -1001,21 +1152,21 @@ export function App() {
                 <div className="control-row">
                   <span className="tag-swatch p1" />
                   <div>
-                    <strong>Player 1 (Bari — Terracotta):</strong> WASD · <code>E</code>/Space
+                    <strong>Player 1 (Bari — Terracotta):</strong> WASD · <code>Z</code>/<code>C</code> or Mouse Look · <code>R</code> 180° Flip · <code>E</code>/Space
                     Pickup · <code>Q</code> Action 1 · <code>F</code> Action 2
                   </div>
                 </div>
                 <div className="control-row">
                   <span className="tag-swatch p2" />
                   <div>
-                    <strong>Player 2 (Milo — Sage):</strong> Arrows · <code>Enter</code>/RShift
+                    <strong>Player 2 (Milo — Sage):</strong> Arrows · <code>[</code>/<code>]</code> Look · <code>,</code> 180° Flip · <code>Enter</code>/RShift
                     Pickup · <code>/</code> Action 1 · <code>.</code> Action 2
                   </div>
                 </div>
                 <div className="control-row">
                   <span className="tag-swatch pad" />
                   <div>
-                    <strong>Gamepads:</strong> Left Stick / D-Pad · <code>A</code>/Cross Pickup ·{' '}
+                    <strong>Gamepads (Best for POV!):</strong> Left Stick Move · Right Stick Look · <code>B</code>/<code>LB</code> 180° Flip · <code>A</code>/<code>RT</code> Pickup ·{' '}
                     <code>X</code>/Square Action 1 · <code>Y</code>/Triangle Action 2
                   </div>
                 </div>
@@ -1050,6 +1201,49 @@ export function App() {
               >
                 Close
               </button>
+            </div>
+
+            <div className="settings-section">
+              <span className="settings-label">
+                Camera View &amp; Split-Screen (Auto-Saved)
+              </span>
+              <div className="duration-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
+                <button
+                  type="button"
+                  className={`duration-option ${cameraMode === 'first_person' ? 'active' : ''}`}
+                  onClick={() => handleSelectCameraMode('first_person')}
+                >
+                  🎥 First-Person Split-Screen
+                </button>
+                <button
+                  type="button"
+                  className={`duration-option ${cameraMode === 'isometric' ? 'active' : ''}`}
+                  onClick={() => handleSelectCameraMode('isometric')}
+                >
+                  🗺️ Isometric Diorama
+                </button>
+              </div>
+              {cameraMode === 'first_person' && (
+                <div
+                  className="duration-grid"
+                  style={{ gridTemplateColumns: 'repeat(2, 1fr)', marginTop: '8px' }}
+                >
+                  <button
+                    type="button"
+                    className={`duration-option ${splitLayout === 'vertical' ? 'active' : ''}`}
+                    onClick={() => handleSelectSplitLayout('vertical')}
+                  >
+                    ◫ Left / Right Split
+                  </button>
+                  <button
+                    type="button"
+                    className={`duration-option ${splitLayout === 'horizontal' ? 'active' : ''}`}
+                    onClick={() => handleSelectSplitLayout('horizontal')}
+                  >
+                    ⬓ Top / Bottom Split
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="settings-section">
@@ -1100,13 +1294,19 @@ export function App() {
                 <div className="control-row">
                   <span className="tag-swatch p1" />
                   <div>
-                    <strong>P1 (Bari):</strong> WASD · E Pickup · Q Action 1 · F Action 2
+                    <strong>P1 (Bari):</strong> WASD · Z/C or Mouse Look · <code>R</code> 180° Flip · E Pickup · Q Action 1 · F Action 2
                   </div>
                 </div>
                 <div className="control-row">
                   <span className="tag-swatch p2" />
                   <div>
-                    <strong>P2 (Milo):</strong> Arrows · Enter Pickup · / Action 1 · . Action 2
+                    <strong>P2 (Milo):</strong> Arrows · [ / ] Look · <code>,</code> 180° Flip · Enter Pickup · / Action 1 · . Action 2
+                  </div>
+                </div>
+                <div className="control-row">
+                  <span className="tag-swatch pad" />
+                  <div>
+                    <strong>2 Gamepads (Best for POV!):</strong> Left Stick Move · Right Stick Look · <code>B</code>/<code>LB</code> 180° Flip · <code>A</code>/<code>RT</code> Pickup · <code>X</code> Action 1 · <code>Y</code> Action 2
                   </div>
                 </div>
               </div>

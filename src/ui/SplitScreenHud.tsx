@@ -1,0 +1,152 @@
+import { ITEM_LABELS } from '../game/config';
+import type {
+  HeldItem,
+  InputMode,
+  PlayerId,
+  PlayerStationPrompt,
+  PromptActionSlot,
+  SplitLayout,
+} from '../game/types';
+
+function getKeycapLabel(
+  playerId: PlayerId,
+  inputMode: InputMode,
+  slot: PromptActionSlot,
+): string {
+  if (inputMode === 'gamepad') {
+    if (slot === 'pickup') return 'A';
+    if (slot === 'action1') return 'X';
+    return 'Y';
+  }
+  if (playerId === 1) {
+    if (slot === 'pickup') return 'E';
+    if (slot === 'action1') return 'Q';
+    return 'F';
+  }
+  if (slot === 'pickup') return 'Enter';
+  if (slot === 'action1') return '/';
+  return '.';
+}
+
+interface SplitScreenHudProps {
+  splitLayout: SplitLayout;
+  prompts: readonly [PlayerStationPrompt | null, PlayerStationPrompt | null];
+  heldItems: readonly [HeldItem | null, HeldItem | null];
+  inputModes: readonly [InputMode, InputMode];
+  pointerLocked: boolean;
+  onRequestMouseLook: () => void;
+}
+
+/**
+ * Clean First-Person Split-Screen overlay:
+ * - Slim warm-wood split divider (Vertical Left/Right or Horizontal Top/Bottom)
+ * - Soft centered cozy reticle per half that glows warm when targeting a station, spill, or dog
+ * - Minimal P1/P2 corner badge + held item pill + contextual action card anchored inside each viewport
+ */
+export function SplitScreenHud({
+  splitLayout,
+  prompts,
+  heldItems,
+  inputModes,
+  pointerLocked,
+  onRequestMouseLook,
+}: SplitScreenHudProps) {
+  const players: { id: PlayerId; name: string; idx: 0 | 1 }[] = [
+    { id: 1, name: 'Bari', idx: 0 },
+    { id: 2, name: 'Milo', idx: 1 },
+  ];
+
+  return (
+    <div
+      className={`split-hud-layer layout-${splitLayout}`}
+      aria-label="First-Person Split-Screen HUD"
+    >
+      <div className={`split-divider layout-${splitLayout}`} aria-hidden="true" />
+
+      {players.map(({ id, name, idx }) => {
+        const prompt = prompts[idx];
+        const held = heldItems[idx];
+        const mode = inputModes[idx];
+        const hasTarget = Boolean(prompt);
+        const flipHint =
+          mode === 'gamepad'
+            ? 'R-Stick: Look · B/LB: 180° Flip'
+            : id === 1
+              ? pointerLocked
+                ? 'Mouse: Look · R: 180° Flip · Esc: Free'
+                : 'Z/C: Turn · R: 180° Flip'
+              : '[ / ]: Turn · ,: 180° Flip';
+
+        return (
+          <section
+            key={id}
+            className={`split-pane pane-p${id}`}
+            aria-label={`Player ${id} ${name} View`}
+          >
+            {/* Soft Centered Reticle */}
+            <div
+              className={`fp-reticle p${id}${hasTarget ? ' active' : ''}`}
+              aria-hidden="true"
+            />
+
+            {/* Compact Player & Held Item Corner Badge */}
+            <div className="split-corner-meta">
+              <span className={`prompt-player-pill p${id}`}>
+                P{id} {name}
+              </span>
+              {held && (
+                <span className={`fp-held-chip${held.perfect ? ' perfect' : ''}`}>
+                  {held.perfect ? '★ ' : ''}
+                  {ITEM_LABELS[held.kind]}
+                </span>
+              )}
+              {id === 1 && mode === 'keyboard' && !pointerLocked && (
+                <button
+                  type="button"
+                  className="fp-mouse-lock-btn"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onRequestMouseLook();
+                  }}
+                  title="Optional: Lock mouse for P1 First-Person look (Esc to unlock)"
+                >
+                  🖱 Mouse Look
+                </button>
+              )}
+            </div>
+
+            {/* Bottom-Centered Contextual Prompt inside this Player's Viewport */}
+            <div className="split-bottom-zone">
+              {prompt && (
+                <div className={`fp-prompt-card p${id}`}>
+                  <div className="fp-prompt-head">
+                    <span className="prompt-title">{prompt.title}</span>
+                    {prompt.subtitle && (
+                      <span className="fp-prompt-sub">{prompt.subtitle}</span>
+                    )}
+                  </div>
+                  {prompt.actions.length > 0 && (
+                    <div className="fp-prompt-actions">
+                      {prompt.actions.map((act) => (
+                        <div
+                          key={`${act.slot}-${act.label}`}
+                          className={`prompt-action-row ${act.tone ?? ''}`}
+                        >
+                          <kbd className={`prompt-keycap p${id}`}>
+                            {getKeycapLabel(id, prompt.inputMode, act.slot)}
+                          </kbd>
+                          <span>{act.label}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+              <div className="fp-controls-whisper">{flipHint}</div>
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}

@@ -97,6 +97,17 @@ interface PlayerRig {
   bodyGroup: THREE.Group;
   heldAnchor: THREE.Group;
   currentItemKey: string | null;
+  layer: number;
+}
+
+interface FirstPersonViewmodel {
+  scene: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  handRig: THREE.Group;
+  leftHand: THREE.Group;
+  rightHand: THREE.Group;
+  heldAnchor: THREE.Group;
+  currentItemKey: string | null;
 }
 
 interface CustomerRig {
@@ -158,6 +169,8 @@ export class CrumbAndCupRenderer {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
+  private readonly fpCameras: [THREE.PerspectiveCamera, THREE.PerspectiveCamera];
+  private readonly fpViewmodels: [FirstPersonViewmodel, FirstPersonViewmodel];
   private readonly bgColor = new THREE.Color('#CFE2C9');
 
   private sunLight!: THREE.DirectionalLight;
@@ -243,6 +256,8 @@ export class CrumbAndCupRenderer {
     vipStem: THREE.CylinderGeometry;
     vipCollar: THREE.TorusGeometry;
     vipFloorRing: THREE.RingGeometry;
+    cheek: THREE.SphereGeometry;
+    smile: THREE.TorusGeometry;
   };
   private readonly dogGeoms: {
     body: THREE.CapsuleGeometry;
@@ -281,6 +296,18 @@ export class CrumbAndCupRenderer {
     this.camera = new THREE.PerspectiveCamera(31, 16 / 10, 0.5, 160);
     this.camera.position.set(0, 25.4, 26.8);
     this.camera.lookAt(0, 0.25, 0.35);
+    // Isometric camera sees world (0) + P1 (1) + P2 (2)
+    this.camera.layers.enable(1);
+    this.camera.layers.enable(2);
+
+    // Dual First-Person POV cameras with self-body culling via THREE.Layers!
+    const fpCam1 = new THREE.PerspectiveCamera(64, 8 / 10, 0.08, 120);
+    fpCam1.layers.enable(0);
+    fpCam1.layers.enable(2); // P1 sees the world & P2 Milo, NOT P1's own head!
+    const fpCam2 = new THREE.PerspectiveCamera(64, 8 / 10, 0.08, 120);
+    fpCam2.layers.enable(0);
+    fpCam2.layers.enable(1); // P2 sees the world & P1 Bari, NOT P2's own head!
+    this.fpCameras = [fpCam1, fpCam2];
 
     this.openSignTexOpen = this.trackTex(
       createSignTexture('OPEN', '#4A755E', '#FFFBF2', 'Coffee & Bakes'),
@@ -335,6 +362,8 @@ export class CrumbAndCupRenderer {
       vipStem: this.trackGeom(new THREE.CylinderGeometry(0.03, 0.03, 0.09, 8)),
       vipCollar: this.trackGeom(new THREE.TorusGeometry(0.29, 0.065, 8, 16)),
       vipFloorRing: this.trackGeom(new THREE.RingGeometry(0.46, 0.58, 24)),
+      cheek: this.trackGeom(new THREE.SphereGeometry(0.052, 8, 8)),
+      smile: this.trackGeom(new THREE.TorusGeometry(0.075, 0.016, 6, 12, Math.PI)),
     };
 
     this.dogGeoms = {
@@ -355,6 +384,10 @@ export class CrumbAndCupRenderer {
     };
 
     this.initSharedItemMaterials();
+    this.fpViewmodels = [
+      this.createFirstPersonViewmodel(initialState.players[0]),
+      this.createFirstPersonViewmodel(initialState.players[1]),
+    ];
     this.buildLighting();
     this.buildGroundAndYard();
     this.buildUnifiedCoffeeCart();
@@ -454,6 +487,91 @@ export class CrumbAndCupRenderer {
     this.itemMaterials.vipGold = this.trackMat(
       new THREE.MeshStandardMaterial({ color: '#E8B84B', roughness: 0.36, metalness: 0.35 }),
     );
+    this.itemMaterials.cheek = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#EC9A96', roughness: 0.72 }),
+    );
+    this.itemMaterials.skinWarm = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#F6D3B4', roughness: 0.65 }),
+    );
+    this.itemMaterials.shirtCream = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#FAF3E8', roughness: 0.78 }),
+    );
+  }
+
+  private createFirstPersonViewmodel(player: PlayerState): FirstPersonViewmodel {
+    const vmScene = new THREE.Scene();
+    const vmCamera = new THREE.PerspectiveCamera(54, 8 / 10, 0.05, 10);
+    vmCamera.position.set(0, 0, 0);
+
+    const vmHemi = new THREE.HemisphereLight('#FFF8EA', '#C49A6C', 1.15);
+    vmScene.add(vmHemi);
+    const vmKey = new THREE.DirectionalLight('#FFF3DB', 1.25);
+    vmKey.position.set(1.4, 2.2, 2.0);
+    vmScene.add(vmKey);
+
+    const handRig = new THREE.Group();
+    const cuffMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: player.apronColor, roughness: 0.72 }),
+    );
+
+    const buildHand = (side: -1 | 1): THREE.Group => {
+      const g = new THREE.Group();
+      const sleeve = new THREE.Mesh(
+        this.trackGeom(new THREE.CylinderGeometry(0.052, 0.064, 0.28, 12)),
+        this.itemMaterials.shirtCream,
+      );
+      sleeve.rotation.x = Math.PI * 0.46;
+      sleeve.position.set(0, -0.02, 0.14);
+      g.add(sleeve);
+
+      const cuff = new THREE.Mesh(
+        this.trackGeom(new THREE.CylinderGeometry(0.056, 0.056, 0.045, 12)),
+        cuffMat,
+      );
+      cuff.rotation.x = Math.PI * 0.46;
+      cuff.position.set(0, -0.005, 0.02);
+      g.add(cuff);
+
+      const palm = new THREE.Mesh(
+        this.trackGeom(new THREE.SphereGeometry(0.054, 12, 10)),
+        this.itemMaterials.skinWarm,
+      );
+      palm.scale.set(1.05, 0.78, 1.2);
+      palm.position.set(0, 0, -0.05);
+      g.add(palm);
+
+      g.position.set(side * 0.21, -0.22, -0.46);
+      g.rotation.y = side * -0.18;
+      return g;
+    };
+
+    const leftHand = buildHand(-1);
+    const rightHand = buildHand(1);
+    handRig.add(leftHand);
+    handRig.add(rightHand);
+
+    const heldAnchor = new THREE.Group();
+    heldAnchor.position.set(0.15, -0.21, -0.76);
+    heldAnchor.scale.setScalar(0.32);
+    handRig.add(heldAnchor);
+
+    vmScene.add(handRig);
+
+    return {
+      scene: vmScene,
+      camera: vmCamera,
+      handRig,
+      leftHand,
+      rightHand,
+      heldAnchor,
+      currentItemKey: null,
+    };
+  }
+
+  private setObjectLayer(obj: THREE.Object3D, layer: number): void {
+    obj.traverse((child) => {
+      child.layers.set(layer);
+    });
   }
 
   private buildLighting(): void {
@@ -474,6 +592,8 @@ export class CrumbAndCupRenderer {
     this.sunLight.shadow.bias = -0.0004;
     this.sunLight.shadow.normalBias = 0.03;
     this.sunLight.shadow.radius = 3.2;
+    this.sunLight.shadow.camera.layers.enable(1);
+    this.sunLight.shadow.camera.layers.enable(2);
     this.scene.add(this.sunLight);
 
     this.fillLight = new THREE.DirectionalLight('#FFE5C8', 0.36);
@@ -2550,6 +2670,8 @@ export class CrumbAndCupRenderer {
       bodyGroup.add(heldAnchor);
 
       root.add(bodyGroup);
+      const playerLayer = player.id === 1 ? 1 : 2;
+      this.setObjectLayer(root, playerLayer);
       this.scene.add(root);
 
       this.playerRigs.push({
@@ -2557,6 +2679,7 @@ export class CrumbAndCupRenderer {
         bodyGroup,
         heldAnchor,
         currentItemKey: null,
+        layer: playerLayer,
       });
     }
   }
@@ -2615,7 +2738,17 @@ export class CrumbAndCupRenderer {
       const eye = new THREE.Mesh(this.customerGeoms.eye, this.itemMaterials.eye);
       eye.position.set(ex, 1.11, 0.31);
       bodyGroup.add(eye);
+
+      const cheek = new THREE.Mesh(this.customerGeoms.cheek, this.itemMaterials.cheek);
+      cheek.position.set(ex * 1.48, 1.03, 0.28);
+      cheek.scale.set(1.15, 0.68, 0.5);
+      bodyGroup.add(cheek);
     }
+
+    const smile = new THREE.Mesh(this.customerGeoms.smile, this.itemMaterials.eye);
+    smile.position.set(0, 1.02, 0.315);
+    smile.rotation.z = Math.PI;
+    bodyGroup.add(smile);
 
     if (customer.isVip) {
       // Distinguished VIP Coffee Critic: burgundy beret + golden scarf + soft golden floor ring
@@ -2658,6 +2791,8 @@ export class CrumbAndCupRenderer {
     heldAnchor.scale.setScalar(1.08);
     bodyGroup.add(heldAnchor);
 
+    // Customers stand slightly taller so their smiling faces make clear eye contact above the Serving Counter in First-Person POV!
+    bodyGroup.scale.set(1.04, 1.24, 1.04);
     root.add(bodyGroup);
 
     const bubbleMat = new THREE.SpriteMaterial({
@@ -2750,7 +2885,17 @@ export class CrumbAndCupRenderer {
       const eye = new THREE.Mesh(this.customerGeoms.eye, this.itemMaterials.eye);
       eye.position.set(ex, 1.11, 0.31);
       bodyGroup.add(eye);
+
+      const cheek = new THREE.Mesh(this.customerGeoms.cheek, this.itemMaterials.cheek);
+      cheek.position.set(ex * 1.48, 1.03, 0.28);
+      cheek.scale.set(1.15, 0.68, 0.5);
+      bodyGroup.add(cheek);
     }
+
+    const smile = new THREE.Mesh(this.customerGeoms.smile, this.itemMaterials.eye);
+    smile.position.set(0, 1.02, 0.315);
+    smile.rotation.z = Math.PI;
+    bodyGroup.add(smile);
 
     const heldAnchor = new THREE.Group();
     heldAnchor.position.set(0, 0.68, 0.6);
@@ -2760,6 +2905,8 @@ export class CrumbAndCupRenderer {
     if (comp.isChild) {
       // Adorable shorter child silhouette for family parties!
       bodyGroup.scale.set(0.76, 0.72, 0.76);
+    } else {
+      bodyGroup.scale.set(1.04, 1.24, 1.04);
     }
 
     root.add(bodyGroup);
@@ -2832,7 +2979,17 @@ export class CrumbAndCupRenderer {
       const eye = new THREE.Mesh(this.customerGeoms.eye, this.itemMaterials.eye);
       eye.position.set(ex, 1.11, 0.31);
       bodyGroup.add(eye);
+
+      const cheek = new THREE.Mesh(this.customerGeoms.cheek, this.itemMaterials.cheek);
+      cheek.position.set(ex * 1.48, 1.03, 0.28);
+      cheek.scale.set(1.15, 0.68, 0.5);
+      bodyGroup.add(cheek);
     }
+
+    const smile = new THREE.Mesh(this.customerGeoms.smile, this.itemMaterials.eye);
+    smile.position.set(0, 1.02, 0.315);
+    smile.rotation.z = Math.PI;
+    bodyGroup.add(smile);
 
     const heldAnchor = new THREE.Group();
     heldAnchor.position.set(0, 0.68, 0.62);
@@ -3426,6 +3583,7 @@ export class CrumbAndCupRenderer {
       itemAnchor?: THREE.Group;
       heldAnchor?: THREE.Group;
       currentItemKey: string | null;
+      layer?: number;
     },
     item: HeldItem | null,
   ): void {
@@ -3439,7 +3597,11 @@ export class CrumbAndCupRenderer {
 
     this.clearGroupGeometries(anchor);
     if (item) {
-      anchor.add(this.createItemMesh(item.kind, item.warm, item.perfect));
+      const mesh = this.createItemMesh(item.kind, item.warm, item.perfect);
+      if (target.layer !== undefined) {
+        this.setObjectLayer(mesh, target.layer);
+      }
+      anchor.add(mesh);
     }
     target.currentItemKey = nextKey;
   }
@@ -3735,9 +3897,26 @@ export class CrumbAndCupRenderer {
 
       this.syncItemMesh(rig, customer.carriedItem);
 
+      const fpActive =
+        state.settings.cameraMode === 'first_person' && !state.decorMode;
       if (customer.phase === 'waiting_at_counter') {
-        // Counter order bubbles are rendered as razor-sharp DOM overlays in CustomerOrderBubbles.tsx!
-        rig.bubbleSprite.visible = false;
+        if (fpActive) {
+          // In First-Person POV, show the customer's next requested item icon floating cleanly above their head across the window!
+          const nextEntry =
+            customer.orderItems.find((e) => !e.done) ?? customer.orderItems[0];
+          const bubbleKey = nextEntry ? nextEntry.item : customer.order;
+          rig.bubbleSprite.visible = true;
+          rig.bubbleSprite.scale.set(0.95, 0.84, 1);
+          rig.bubbleSprite.position.y = 2.04 + Math.sin(t * 2.6 + customer.id) * 0.04;
+          if (rig.currentBubbleKey !== bubbleKey) {
+            rig.bubbleMat.map = this.orderBubbleTextures[bubbleKey];
+            rig.bubbleMat.needsUpdate = true;
+            rig.currentBubbleKey = bubbleKey;
+          }
+        } else {
+          // In Isometric mode, counter order bubbles are rendered as razor-sharp DOM overlays in CustomerOrderBubbles.tsx!
+          rig.bubbleSprite.visible = false;
+        }
       } else if (customer.phase === 'enjoying') {
         rig.bubbleSprite.visible = true;
         rig.bubbleSprite.scale.set(1.42, 1.25, 1);
@@ -3963,10 +4142,114 @@ export class CrumbAndCupRenderer {
       slot.mat.opacity = alpha * (p.kind === 'steam' ? 0.5 : 0.88);
     }
 
-    this.renderer.render(this.scene, this.camera);
+    // 7. Render either Dual-Camera First-Person Split-Screen OR 3/4 Isometric Diorama!
+    const isFirstPerson =
+      state.settings.cameraMode === 'first_person' && !state.decorMode;
+
+    if (isFirstPerson) {
+      const w = Math.max(1, this.viewWidth);
+      const h = Math.max(1, this.viewHeight);
+      const isHorizontal = state.settings.splitLayout === 'horizontal';
+      const halfW = Math.floor(w * 0.5);
+      const halfH = Math.floor(h * 0.5);
+
+      const viewports: [
+        { x: number; y: number; w: number; h: number },
+        { x: number; y: number; w: number; h: number },
+      ] = isHorizontal
+        ? [
+            { x: 0, y: halfH, w, h: h - halfH }, // P1 Top half
+            { x: 0, y: 0, w, h: halfH }, // P2 Bottom half
+          ]
+        : [
+            { x: 0, y: 0, w: halfW, h }, // P1 Left half
+            { x: halfW, y: 0, w: w - halfW, h }, // P2 Right half
+          ];
+
+      const targetFov = isHorizontal ? 62 : 72;
+      this.renderer.setScissorTest(true);
+      this.renderer.autoClear = false;
+      this.renderer.shadowMap.autoUpdate = false;
+
+      for (let i = 0; i < 2; i += 1) {
+        const player = state.players[i];
+        const vp = viewports[i];
+        const cam = this.fpCameras[i];
+        const vm = this.fpViewmodels[i];
+
+        const aspect = vp.w / Math.max(1, vp.h);
+        if (Math.abs(cam.aspect - aspect) > 0.001 || cam.fov !== targetFov) {
+          cam.aspect = aspect;
+          cam.fov = targetFov;
+          cam.updateProjectionMatrix();
+        }
+        if (Math.abs(vm.camera.aspect - aspect) > 0.001) {
+          vm.camera.aspect = aspect;
+          vm.camera.updateProjectionMatrix();
+        }
+
+        const onDeck =
+          player.x >= CART_BOUNDS.x - 10 &&
+          player.x <= CART_BOUNDS.x + CART_BOUNDS.w + 10 &&
+          player.y >= CART_BOUNDS.y - 10 &&
+          player.y <= CART_BOUNDS.y + CART_BOUNDS.h + 10;
+
+        const eyeX = toX(player.x);
+        const eyeZ = toZ(player.y);
+        // Gentle calm eye height (zero nauseating head-bob; clear eye-contact sightline over the wooden counter!)
+        const breath = Math.sin(t * 2.1 + i * 1.4) * 0.012;
+        const eyeY = (onDeck ? 0.22 : 0) + 1.56 + breath;
+
+        const cosPitch = Math.cos(player.pitch);
+        const dirX = Math.sin(player.yaw) * cosPitch;
+        const dirY = Math.sin(player.pitch);
+        const dirZ = Math.cos(player.yaw) * cosPitch;
+
+        cam.position.set(eyeX, eyeY, eyeZ);
+        cam.lookAt(eyeX + dirX * 4, eyeY + dirY * 4, eyeZ + dirZ * 4);
+
+        // Single shadow map render per frame (P1 updates shadows, P2 reuses!)
+        this.renderer.shadowMap.needsUpdate = i === 0;
+        this.renderer.setViewport(vp.x, vp.y, vp.w, vp.h);
+        this.renderer.setScissor(vp.x, vp.y, vp.w, vp.h);
+        this.renderer.clear();
+        this.renderer.render(this.scene, cam);
+
+        // Render First-Person Barista Hands + Held Item with clearDepth() so items NEVER clip counters!
+        this.syncItemMesh(vm, player.heldItem);
+        const swayX = player.moving ? Math.sin(player.walkCycle * 0.5) * 0.018 : 0;
+        const swayY = player.moving
+          ? Math.abs(Math.cos(player.walkCycle * 0.5)) * 0.016
+          : Math.sin(t * 2.2 + i) * 0.006;
+        const actionDip = player.interactBounce * 0.055;
+        vm.handRig.position.set(swayX, -swayY - actionDip, -actionDip * 0.7);
+        vm.handRig.rotation.x = -actionDip * 2.2;
+        vm.leftHand.visible = !player.heldItem;
+        vm.rightHand.position.set(
+          player.heldItem ? 0.16 : 0.21,
+          player.heldItem ? -0.24 : -0.22,
+          player.heldItem ? -0.54 : -0.46,
+        );
+
+        this.renderer.clearDepth();
+        this.renderer.render(vm.scene, vm.camera);
+      }
+
+      this.renderer.setScissorTest(false);
+      this.renderer.autoClear = true;
+    } else {
+      this.renderer.setScissorTest(false);
+      this.renderer.autoClear = true;
+      this.renderer.shadowMap.autoUpdate = true;
+      this.renderer.setViewport(0, 0, this.viewWidth, this.viewHeight);
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   dispose(): void {
+    for (const vm of this.fpViewmodels) {
+      this.syncItemMesh(vm, null);
+    }
     for (const id of [...this.stationRigs.keys()]) {
       this.removeStationRig(id);
     }

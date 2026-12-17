@@ -26,14 +26,17 @@ import {
   buyYardProp,
   createInitialState,
   endDayNow,
+  findFirstPersonTarget,
   findSmartSnapStation,
   getActiveOrderTickets,
   getPlayerPrompt,
   hasUpgrade,
   moveYardItem,
   serializeSaveState,
+  setCameraMode,
   setDayDuration,
   setDifficulty,
+  setSplitLayout,
   spawnCustomer,
   startNextDay,
   stepGame,
@@ -816,5 +819,54 @@ describe('Crumb & Cup — Engine & Sprint 5 Overcooked × Leafy Corner', () => {
     // Legacy 600s / 720s save settings migrate cleanly to 300s / 480s
     expect(sanitizeSettings({ dayDurationSeconds: 600 }).dayDurationSeconds).toBe(300);
     expect(sanitizeSettings({ dayDurationSeconds: 720 }).dayDurationSeconds).toBe(480);
+  });
+
+  it('supports First-Person Split-Screen camera-relative movement, dual-stick look, smooth 180° quick-turn, and 3D ray targeting', () => {
+    const state = createInitialState({ cameraMode: 'first_person', splitLayout: 'vertical' });
+    state.isOpen = false;
+    const p1 = state.players[0];
+    const counter = state.stations.find((s) => s.id === 'counter')!;
+    const espresso = state.stations.find((s) => s.id === 'espresso')!;
+
+    // Default First-Person spawn faces South (+Z, yaw = 0) straight toward the Serving Counter
+    expect(state.settings.cameraMode).toBe('first_person');
+    expect(state.settings.splitLayout).toBe('vertical');
+    expect(p1.yaw).toBe(0);
+    expect(findFirstPersonTarget(p1, state.stations)?.id).toBe(counter.id);
+
+    // Camera-relative forward (moveY = -1) while facing South (yaw = 0) advances +Y toward the counter
+    const startY = p1.y;
+    const walkFwd = emptyInput();
+    walkFwd.p1.moveY = -1;
+    stepGame(state, walkFwd, 0.05);
+    expect(p1.y).toBeGreaterThan(startY);
+
+    // Smooth 180° Quick-Turn flips P1 around to face North (-Z, yaw = PI) toward the Espresso & Steam Bar!
+    p1.x = espresso.x + espresso.w * 0.5;
+    p1.y = 256;
+    p1.yaw = 0;
+    const flipIn = emptyInput();
+    flipIn.p1.quickTurnPressed = true;
+    stepGame(state, flipIn, 0.05);
+    advanceTime(state, 0.35);
+    expect(Math.abs(p1.yaw - Math.PI)).toBeLessThan(0.05);
+    expect(p1.facingY).toBeLessThan(-0.95);
+    expect(findFirstPersonTarget(p1, state.stations)?.id).toBe(espresso.id);
+
+    // Right-stick look turns yaw and clamps pitch safely
+    const lookIn = emptyInput();
+    lookIn.p1.lookX = 1;
+    lookIn.p1.lookY = -1;
+    stepGame(state, lookIn, 0.05);
+    expect(p1.yaw).toBeLessThan(Math.PI);
+    expect(p1.pitch).toBeGreaterThan(-0.16);
+
+    // Mode & layout toggles persist cleanly across save/load
+    setSplitLayout(state, 'horizontal');
+    setCameraMode(state, 'isometric');
+    const saved = serializeSaveState(state);
+    const reloaded = createInitialState({ savedData: saved });
+    expect(reloaded.settings.cameraMode).toBe('isometric');
+    expect(reloaded.settings.splitLayout).toBe('horizontal');
   });
 });

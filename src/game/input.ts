@@ -1,11 +1,20 @@
 import type { InputMode, InputSnapshot, PlayerInputFrame } from './types';
 
 const GAMEPAD_DEADZONE = 0.24;
+const GAMEPAD_LOOK_DEADZONE = 0.18;
 
 interface PadLatch {
   pickupDown: boolean;
   actionDown: boolean;
   secondaryDown: boolean;
+  quickTurnDown: boolean;
+}
+
+function shapeStickAxis(raw: number, deadzone: number): number {
+  const abs = Math.abs(raw);
+  if (abs < deadzone) return 0;
+  const norm = (abs - deadzone) / (1 - deadzone);
+  return Math.sign(raw) * Math.pow(norm, 1.35);
 }
 
 /**
@@ -20,10 +29,14 @@ export class InputManager {
   private readonly keysDown = new Set<string>();
   private readonly queuedPresses = new Set<string>();
   private readonly padLatches: [PadLatch, PadLatch] = [
-    { pickupDown: false, actionDown: false, secondaryDown: false },
-    { pickupDown: false, actionDown: false, secondaryDown: false },
+    { pickupDown: false, actionDown: false, secondaryDown: false, quickTurnDown: false },
+    { pickupDown: false, actionDown: false, secondaryDown: false, quickTurnDown: false },
   ];
   private readonly lastMode: [InputMode, InputMode] = ['keyboard', 'keyboard'];
+  private mouseDeltaX = 0;
+  private mouseDeltaY = 0;
+  private mousePickupQueued = false;
+  private mouseActionQueued = false;
   private attached = false;
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
@@ -58,15 +71,46 @@ export class InputManager {
     this.keysDown.delete(event.code);
   };
 
+  private readonly onMouseMove = (event: MouseEvent): void => {
+    if (typeof document === 'undefined' || !document.pointerLockElement) return;
+    // Clamp wild pointer-lock spikes on tab refocus
+    const dx = Math.max(-140, Math.min(140, event.movementX));
+    const dy = Math.max(-140, Math.min(140, event.movementY));
+    this.mouseDeltaX += dx;
+    this.mouseDeltaY += dy;
+  };
+
+  private readonly onMouseDown = (event: MouseEvent): void => {
+    if (typeof document === 'undefined' || !document.pointerLockElement) return;
+    if (event.button === 0) {
+      this.mousePickupQueued = true;
+    } else if (event.button === 2) {
+      this.mouseActionQueued = true;
+    }
+  };
+
+  private readonly onContextMenu = (event: MouseEvent): void => {
+    if (typeof document !== 'undefined' && document.pointerLockElement) {
+      event.preventDefault();
+    }
+  };
+
   private readonly onBlur = (): void => {
     this.keysDown.clear();
     this.queuedPresses.clear();
+    this.mouseDeltaX = 0;
+    this.mouseDeltaY = 0;
+    this.mousePickupQueued = false;
+    this.mouseActionQueued = false;
   };
 
   attach(): void {
     if (this.attached || typeof window === 'undefined') return;
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('mousemove', this.onMouseMove);
+    window.addEventListener('mousedown', this.onMouseDown);
+    window.addEventListener('contextmenu', this.onContextMenu);
     window.addEventListener('blur', this.onBlur);
     this.attached = true;
   }
@@ -75,9 +119,16 @@ export class InputManager {
     if (!this.attached || typeof window === 'undefined') return;
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('mousemove', this.onMouseMove);
+    window.removeEventListener('mousedown', this.onMouseDown);
+    window.removeEventListener('contextmenu', this.onContextMenu);
     window.removeEventListener('blur', this.onBlur);
     this.keysDown.clear();
     this.queuedPresses.clear();
+    this.mouseDeltaX = 0;
+    this.mouseDeltaY = 0;
+    this.mousePickupQueued = false;
+    this.mouseActionQueued = false;
     this.attached = false;
   }
 
@@ -99,9 +150,13 @@ export class InputManager {
       latch.pickupDown = false;
       latch.actionDown = false;
       latch.secondaryDown = false;
+      latch.quickTurnDown = false;
       return {
         moveX: 0,
         moveY: 0,
+        lookX: 0,
+        lookY: 0,
+        quickTurnPressed: false,
         pickupPressed: false,
         actionPressed: false,
         secondaryActionPressed: false,
@@ -116,28 +171,41 @@ export class InputManager {
       moveY = 0;
     }
 
+    // Right Stick (axes[2], axes[3]) for smooth First-Person 3D look!
+    const lookX = shapeStickAxis(pad.axes[2] ?? 0, GAMEPAD_LOOK_DEADZONE);
+    const lookY = shapeStickAxis(pad.axes[3] ?? 0, GAMEPAD_LOOK_DEADZONE);
+
     // D-Pad support (Standard Gamepad mapping: 12=Up, 13=Down, 14=Left, 15=Right)
     if (pad.buttons[14]?.pressed) moveX = -1;
     if (pad.buttons[15]?.pressed) moveX = 1;
     if (pad.buttons[12]?.pressed) moveY = -1;
     if (pad.buttons[13]?.pressed) moveY = 1;
 
-    // Button 0 = A/Cross (Pickup/Serve), Button 2 = X/Square (Action 1), Button 3 = Y/Triangle (Action 2)
-    const pickupNow = Boolean(pad.buttons[0]?.pressed);
+    // Button 0 = A/Cross or Button 7 = RT (Pickup/Serve), Button 2 = X/Square (Action 1), Button 3 = Y/Triangle (Action 2)
+    // Button 1 = B/Circle or LB/RB (4/5) = Smooth 180° Quick-Flip between Espresso Wall & Serving Window!
+    const pickupNow = Boolean(pad.buttons[0]?.pressed || pad.buttons[7]?.pressed);
     const actionNow = Boolean(pad.buttons[2]?.pressed);
     const secondaryNow = Boolean(pad.buttons[3]?.pressed);
+    const quickTurnNow = Boolean(
+      pad.buttons[1]?.pressed || pad.buttons[4]?.pressed || pad.buttons[5]?.pressed,
+    );
 
     const pickupPressed = pickupNow && !latch.pickupDown;
     const actionPressed = actionNow && !latch.actionDown;
     const secondaryActionPressed = secondaryNow && !latch.secondaryDown;
+    const quickTurnPressed = quickTurnNow && !latch.quickTurnDown;
 
     latch.pickupDown = pickupNow;
     latch.actionDown = actionNow;
     latch.secondaryDown = secondaryNow;
+    latch.quickTurnDown = quickTurnNow;
 
     const active =
       moveX !== 0 ||
       moveY !== 0 ||
+      lookX !== 0 ||
+      lookY !== 0 ||
+      quickTurnPressed ||
       pickupPressed ||
       actionPressed ||
       secondaryActionPressed;
@@ -145,6 +213,9 @@ export class InputManager {
     return {
       moveX,
       moveY,
+      lookX,
+      lookY,
+      quickTurnPressed,
       pickupPressed,
       actionPressed,
       secondaryActionPressed,
@@ -153,29 +224,56 @@ export class InputManager {
   }
 
   poll(): InputSnapshot {
-    // Player 1 Keyboard: WASD + E/Space + Q + F
+    // Player 1 Keyboard: WASD + Z/C (Look) + R (180° Flip) + E/Space + Q + F (+ optional Pointer Lock mouse)
     const p1KeyX =
       (this.keysDown.has('KeyD') ? 1 : 0) - (this.keysDown.has('KeyA') ? 1 : 0);
     const p1KeyY =
       (this.keysDown.has('KeyS') ? 1 : 0) - (this.keysDown.has('KeyW') ? 1 : 0);
-    const p1KeyPickup = this.consumeKeyPress('KeyE', 'Space');
-    const p1KeyAction = this.consumeKeyPress('KeyQ');
+    const p1KeyLookX =
+      (this.keysDown.has('KeyC') ? 0.85 : 0) - (this.keysDown.has('KeyZ') ? 0.85 : 0);
+    const p1KeyQuickTurn = this.consumeKeyPress('KeyR');
+    const p1KeyPickup = this.consumeKeyPress('KeyE', 'Space') || this.mousePickupQueued;
+    const p1KeyAction = this.consumeKeyPress('KeyQ') || this.mouseActionQueued;
     const p1KeySecondary = this.consumeKeyPress('KeyF');
+    const p1MouseDx = this.mouseDeltaX;
+    const p1MouseDy = this.mouseDeltaY;
+    this.mouseDeltaX = 0;
+    this.mouseDeltaY = 0;
+    this.mousePickupQueued = false;
+    this.mouseActionQueued = false;
     const p1KeyActive =
-      p1KeyX !== 0 || p1KeyY !== 0 || p1KeyPickup || p1KeyAction || p1KeySecondary;
+      p1KeyX !== 0 ||
+      p1KeyY !== 0 ||
+      p1KeyLookX !== 0 ||
+      p1KeyQuickTurn ||
+      p1MouseDx !== 0 ||
+      p1MouseDy !== 0 ||
+      p1KeyPickup ||
+      p1KeyAction ||
+      p1KeySecondary;
 
-    // Player 2 Keyboard: Arrows + Enter/RightShift + Slash/RightCtrl + Period/Numpad0
+    // Player 2 Keyboard: Arrows + [ / ] (Look) + Comma/Numpad1 (180° Flip) + Enter/RightShift + / + .
     const p2KeyX =
       (this.keysDown.has('ArrowRight') ? 1 : 0) -
       (this.keysDown.has('ArrowLeft') ? 1 : 0);
     const p2KeyY =
       (this.keysDown.has('ArrowDown') ? 1 : 0) -
       (this.keysDown.has('ArrowUp') ? 1 : 0);
+    const p2KeyLookX =
+      (this.keysDown.has('BracketRight') ? 0.85 : 0) -
+      (this.keysDown.has('BracketLeft') ? 0.85 : 0);
+    const p2KeyQuickTurn = this.consumeKeyPress('Comma', 'Numpad1');
     const p2KeyPickup = this.consumeKeyPress('Enter', 'ShiftRight');
     const p2KeyAction = this.consumeKeyPress('Slash', 'ControlRight');
     const p2KeySecondary = this.consumeKeyPress('Period', 'Numpad0');
     const p2KeyActive =
-      p2KeyX !== 0 || p2KeyY !== 0 || p2KeyPickup || p2KeyAction || p2KeySecondary;
+      p2KeyX !== 0 ||
+      p2KeyY !== 0 ||
+      p2KeyLookX !== 0 ||
+      p2KeyQuickTurn ||
+      p2KeyPickup ||
+      p2KeyAction ||
+      p2KeySecondary;
 
     // Browser Gamepad API
     let connectedGamepads = 0;
@@ -208,6 +306,11 @@ export class InputManager {
       p1: {
         moveX: p1KeyX !== 0 ? p1KeyX : p1Pad.moveX,
         moveY: p1KeyY !== 0 ? p1KeyY : p1Pad.moveY,
+        lookX: p1KeyLookX !== 0 ? p1KeyLookX : (p1Pad.lookX ?? 0),
+        lookY: p1Pad.lookY ?? 0,
+        mouseDeltaX: p1MouseDx,
+        mouseDeltaY: p1MouseDy,
+        quickTurnPressed: p1KeyQuickTurn || Boolean(p1Pad.quickTurnPressed),
         pickupPressed: p1KeyPickup || p1Pad.pickupPressed,
         actionPressed: p1KeyAction || p1Pad.actionPressed,
         secondaryActionPressed: p1KeySecondary || p1Pad.secondaryActionPressed,
@@ -216,6 +319,9 @@ export class InputManager {
       p2: {
         moveX: p2KeyX !== 0 ? p2KeyX : p2Pad.moveX,
         moveY: p2KeyY !== 0 ? p2KeyY : p2Pad.moveY,
+        lookX: p2KeyLookX !== 0 ? p2KeyLookX : (p2Pad.lookX ?? 0),
+        lookY: p2Pad.lookY ?? 0,
+        quickTurnPressed: p2KeyQuickTurn || Boolean(p2Pad.quickTurnPressed),
         pickupPressed: p2KeyPickup || p2Pad.pickupPressed,
         actionPressed: p2KeyAction || p2Pad.actionPressed,
         secondaryActionPressed: p2KeySecondary || p2Pad.secondaryActionPressed,
