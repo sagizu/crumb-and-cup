@@ -30,43 +30,283 @@ function finalizeTexture(
 
 export function createGrassTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = createCanvas(512, 512);
-  ctx.fillStyle = '#97B88B';
+  // Deep Leafy Corner lush emerald-moss meadow ground
+  ctx.fillStyle = '#5B7C47';
   ctx.fillRect(0, 0, 512, 512);
 
-  // Soft sunlit organic mottling
+  // Soft sunlit & shaded botanical moss mottling
   const blotches = [
-    ['#A7C69B', 90, 110, 120],
-    ['#89AC7E', 340, 160, 140],
-    ['#B0CE9F', 240, 360, 150],
-    ['#86A97B', 420, 410, 115],
-    ['#A4C296', 70, 420, 130],
-    ['#B5D1A6', 410, 60, 100],
+    ['#6B8E52', 90, 110, 130],
+    ['#4D6B3C', 340, 160, 150],
+    ['#759859', 240, 360, 145],
+    ['#486538', 420, 410, 120],
+    ['#688A50', 70, 420, 135],
+    ['#7C9E5E', 410, 60, 110],
   ] as const;
 
   for (const [color, x, y, r] of blotches) {
     const grad = ctx.createRadialGradient(x, y, 8, x, y, r);
     grad.addColorStop(0, color);
-    grad.addColorStop(1, 'rgba(151, 184, 139, 0)');
+    grad.addColorStop(1, 'rgba(91, 124, 71, 0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Gentle grass blade strokes (deterministic pseudo-random)
+  // Rich painted meadow blade strokes
   ctx.lineCap = 'round';
-  for (let i = 0; i < 420; i += 1) {
+  for (let i = 0; i < 560; i += 1) {
     const x = (i * 97) % 512;
     const y = (i * 193) % 512;
-    ctx.strokeStyle = i % 3 === 0 ? 'rgba(116, 152, 104, 0.35)' : 'rgba(195, 222, 178, 0.32)';
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle =
+      i % 3 === 0 ? 'rgba(54, 78, 42, 0.42)' : 'rgba(136, 174, 98, 0.36)';
+    ctx.lineWidth = 1.7;
     ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.lineTo(x + ((i % 5) - 2) * 1.4, y - 6 - (i % 5));
     ctx.stroke();
   }
 
-  return finalizeTexture(canvas, 4, 3);
+  return finalizeTexture(canvas, 5, 4);
+}
+
+/** Leafy Corner slate-grey cobblestone pavers with subtle tonal & moss variation */
+export function createSlatePaverTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(512, 512);
+  // Deep mossy-charcoal mortar bed
+  ctx.fillStyle = '#383F3E';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const rows = 8;
+  const cols = 6;
+  const rowH = 512 / rows;
+  const colW = 512 / cols;
+  const tones = ['#5C6568', '#515A5D', '#666F70', '#4A5255', '#626A68', '#565F61'];
+
+  for (let r = 0; r < rows; r += 1) {
+    const offset = r % 2 === 0 ? 0 : colW * 0.5;
+    for (let c = -1; c <= cols; c += 1) {
+      const x = c * colW + offset + 3;
+      const y = r * rowH + 3;
+      const w = colW - 6;
+      const h = rowH - 6;
+      ctx.fillStyle = tones[(r * 7 + c * 3 + 12) % tones.length];
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, 7);
+      ctx.fill();
+
+      // Top-left sunlit bevel highlight on each stone
+      ctx.strokeStyle = 'rgba(220, 232, 228, 0.14)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(x + 2, y + 2, w - 4, h - 4, 5);
+      ctx.stroke();
+
+      // Subtle mineral speckling
+      ctx.fillStyle = 'rgba(28, 34, 34, 0.14)';
+      ctx.beginPath();
+      ctx.arc(x + w * 0.35, y + h * 0.55, 3 + ((r + c) % 3), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Subtle green moss tufts tucked into select mortar seams
+  for (let i = 0; i < 42; i += 1) {
+    const mx = (i * 113) % 512;
+    const my = Math.floor(((i * 71) % 512) / rowH) * rowH;
+    ctx.fillStyle = 'rgba(92, 128, 72, 0.34)';
+    ctx.beginPath();
+    ctx.ellipse(mx, my, 8 + (i % 6), 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  return finalizeTexture(canvas, 4, 2);
+}
+
+/** Grayscale bump map matching slate cobblestone joints */
+export function createSlatePaverBumpTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(512, 512);
+  ctx.fillStyle = '#303030';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const rows = 8;
+  const cols = 6;
+  const rowH = 512 / rows;
+  const colW = 512 / cols;
+
+  for (let r = 0; r < rows; r += 1) {
+    const offset = r % 2 === 0 ? 0 : colW * 0.5;
+    for (let c = -1; c <= cols; c += 1) {
+      const x = c * colW + offset + 3;
+      const y = r * rowH + 3;
+      ctx.fillStyle = (r + c) % 2 === 0 ? '#D4D4D4' : '#C2C2C2';
+      ctx.beginPath();
+      ctx.roundRect(x, y, colW - 6, rowH - 6, 7);
+      ctx.fill();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 2);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Leafy Corner iconic muted botanical sage-green plastered wall with subtle fern/pine mural */
+export function createSagePlasterTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(512, 256);
+  const bg = ctx.createLinearGradient(0, 0, 0, 256);
+  bg.addColorStop(0, '#5E7866');
+  bg.addColorStop(0.55, '#556F5D');
+  bg.addColorStop(1, '#496152');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Soft mottled hand-painted plaster warmth
+  for (let i = 0; i < 160; i += 1) {
+    const x = (i * 89) % 512;
+    const y = (i * 53) % 256;
+    ctx.fillStyle =
+      i % 2 === 0 ? 'rgba(218, 232, 212, 0.045)' : 'rgba(30, 44, 36, 0.055)';
+    ctx.beginPath();
+    ctx.arc(x, y, 10 + (i % 24), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Subtle decorative dark-botanical leaf sprig silhouettes (Leafy Corner accent!)
+  ctx.strokeStyle = 'rgba(42, 62, 50, 0.28)';
+  ctx.fillStyle = 'rgba(42, 62, 50, 0.22)';
+  ctx.lineWidth = 3;
+  for (const bx of [110, 390]) {
+    ctx.beginPath();
+    ctx.moveTo(bx, 230);
+    ctx.quadraticCurveTo(bx - 12, 140, bx + 6, 68);
+    ctx.stroke();
+    for (let k = 0; k < 5; k += 1) {
+      const ly = 200 - k * 28;
+      const side = k % 2 === 0 ? -1 : 1;
+      ctx.beginPath();
+      ctx.ellipse(bx + side * 18, ly, 16, 7, side * -0.45, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  return finalizeTexture(canvas, 1, 1);
+}
+
+/** Rich rustic honey-walnut floorboards with distinct painted seams (Leafy Corner deck!) */
+export function createPlankFloorTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(512, 512);
+  ctx.fillStyle = '#9C734B';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const planks = 10;
+  const ph = 512 / planks;
+  const palette = ['#A67C52', '#956B45', '#AF855A', '#8D643E', '#A0764D'];
+
+  for (let p = 0; p < planks; p += 1) {
+    const y0 = p * ph;
+    ctx.fillStyle = palette[p % palette.length];
+    ctx.fillRect(0, y0 + 1, 512, ph - 2);
+
+    // Subtle wood grain waves
+    ctx.strokeStyle = 'rgba(66, 40, 20, 0.16)';
+    ctx.lineWidth = 1.4;
+    for (let g = 0; g < 4; g += 1) {
+      const gy = y0 + 8 + g * ((ph - 16) / 3);
+      ctx.beginPath();
+      ctx.moveTo(0, gy);
+      ctx.bezierCurveTo(170, gy + 2.5, 340, gy - 2.5, 512, gy);
+      ctx.stroke();
+    }
+
+    // Staggered vertical plank end-joint
+    const jx = ((p * 173 + 90) % 420) + 46;
+    ctx.fillStyle = 'rgba(54, 34, 18, 0.34)';
+    ctx.fillRect(jx, y0, 2, ph);
+
+    // Horizontal dark plank groove
+    ctx.fillStyle = 'rgba(48, 30, 16, 0.42)';
+    ctx.fillRect(0, y0, 512, 2);
+  }
+
+  return finalizeTexture(canvas, 2, 1);
+}
+
+/** Framed Botanical Wall Art Print (Monstera or Fern illustration on warm cream cotton paper) */
+export function createBotanicalPrintTexture(
+  variant: 'monstera' | 'fern',
+): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(256, 320);
+  ctx.fillStyle = '#F2E9D6';
+  ctx.fillRect(0, 0, 256, 320);
+
+  // Subtle cream mat border
+  ctx.strokeStyle = 'rgba(92, 117, 100, 0.35)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(18, 18, 220, 284);
+
+  if (variant === 'monstera') {
+    ctx.strokeStyle = '#385C43';
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(128, 275);
+    ctx.quadraticCurveTo(124, 195, 128, 118);
+    ctx.stroke();
+
+    ctx.fillStyle = '#4B7A54';
+    ctx.beginPath();
+    ctx.ellipse(128, 134, 62, 74, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Signature Monstera leaf fenestration cuts
+    ctx.fillStyle = '#F2E9D6';
+    for (const [lx, ly, rot] of [
+      [82, 108, -0.35],
+      [78, 146, -0.15],
+      [174, 112, 0.35],
+      [178, 150, 0.15],
+    ]) {
+      ctx.beginPath();
+      ctx.ellipse(lx, ly, 24, 7, rot, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    ctx.strokeStyle = '#426B4A';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(128, 272);
+    ctx.quadraticCurveTo(118, 165, 134, 58);
+    ctx.stroke();
+
+    ctx.fillStyle = '#56875B';
+    for (let i = 0; i < 8; i += 1) {
+      const y = 236 - i * 22;
+      const span = 52 - i * 4.5;
+      ctx.beginPath();
+      ctx.ellipse(128 - span * 0.65, y, span * 0.55, 7, -0.3, 0, Math.PI * 2);
+      ctx.ellipse(128 + span * 0.65, y - 5, span * 0.55, 7, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  return finalizeTexture(canvas, 1, 1);
+}
+
+/** Soft radial Contact Ambient Occlusion shadow texture for grounding props & characters */
+export function createContactShadowTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(128, 128);
+  const grad = ctx.createRadialGradient(64, 64, 8, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(20, 28, 22, 0.52)');
+  grad.addColorStop(0.55, 'rgba(20, 28, 22, 0.24)');
+  grad.addColorStop(1, 'rgba(20, 28, 22, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  return finalizeTexture(canvas, 1, 1);
 }
 
 export function createGravelTexture(): THREE.CanvasTexture {
@@ -542,13 +782,14 @@ export function createAwningTexture(): THREE.CanvasTexture {
   const stripes = 12;
   const sw = 512 / stripes;
 
+  // Leafy Corner deep botanical forest green & warm linen fabric awning
   for (let i = 0; i < stripes; i += 1) {
-    ctx.fillStyle = i % 2 === 0 ? '#D47351' : '#FAF2E6';
+    ctx.fillStyle = i % 2 === 0 ? '#3A5948' : '#ECE2CE';
     ctx.fillRect(i * sw, 0, sw + 1, 256);
   }
 
-  // Subtle woven fabric cross-hatch
-  ctx.fillStyle = 'rgba(75, 48, 32, 0.04)';
+  // Subtle woven canvas cross-hatch
+  ctx.fillStyle = 'rgba(28, 38, 32, 0.06)';
   for (let y = 0; y < 256; y += 6) {
     ctx.fillRect(0, y, 512, 1.5);
   }
@@ -557,11 +798,11 @@ export function createAwningTexture(): THREE.CanvasTexture {
   }
 
   // Soft bottom hem shading
-  const hem = ctx.createLinearGradient(0, 210, 0, 256);
-  hem.addColorStop(0, 'rgba(59, 42, 34, 0)');
-  hem.addColorStop(1, 'rgba(59, 42, 34, 0.14)');
+  const hem = ctx.createLinearGradient(0, 200, 0, 256);
+  hem.addColorStop(0, 'rgba(24, 34, 28, 0)');
+  hem.addColorStop(1, 'rgba(24, 34, 28, 0.24)');
   ctx.fillStyle = hem;
-  ctx.fillRect(0, 210, 512, 46);
+  ctx.fillRect(0, 200, 512, 56);
 
   return finalizeTexture(canvas, 1, 1);
 }
@@ -639,174 +880,46 @@ function drawRoundedBubble(
 export function createOrderBubbleTexture(
   kind: MenuItemKind | 'happy',
 ): THREE.CanvasTexture {
-  const [canvas, ctx] = createCanvas(256, 224);
-  ctx.clearRect(0, 0, 256, 224);
+  const [canvas, ctx] = createCanvas(256, 200);
+  ctx.clearRect(0, 0, 256, 200);
 
-  // Soft drop shadow
+  // Leafy Corner serene translucent botanical dark-sage glass pill (zero heavy black comic outline!)
   ctx.save();
-  ctx.fillStyle = 'rgba(59, 42, 34, 0.16)';
-  drawRoundedBubble(ctx, 22, 20, 212, 168, 38);
+  ctx.fillStyle = 'rgba(18, 28, 24, 0.26)';
+  drawRoundedBubble(ctx, 26, 22, 204, 144, 34);
   ctx.fill();
   ctx.restore();
 
-  // Warm cream speech bubble
-  ctx.fillStyle = '#FFFBF2';
-  ctx.strokeStyle = '#3B2A22';
-  ctx.lineWidth = 7;
-  drawRoundedBubble(ctx, 22, 12, 212, 168, 38);
+  ctx.fillStyle = 'rgba(30, 44, 38, 0.88)';
+  ctx.strokeStyle = 'rgba(220, 234, 216, 0.42)';
+  ctx.lineWidth = 4;
+  drawRoundedBubble(ctx, 26, 16, 204, 144, 34);
   ctx.fill();
   ctx.stroke();
 
   const cx = 128;
-  const cy = 84;
+  const cy = 78;
 
-  switch (kind) {
-    case 'espresso_cup': {
-      // Saucer
-      ctx.fillStyle = '#EFE3D1';
-      ctx.strokeStyle = '#3B2A22';
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy + 28, 44, 13, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      // Cup
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      ctx.roundRect(cx - 28, cy - 12, 56, 40, [8, 8, 22, 22]);
-      ctx.fill();
-      ctx.stroke();
-      // Handle
-      ctx.beginPath();
-      ctx.arc(cx + 30, cy + 6, 12, -Math.PI * 0.5, Math.PI * 0.5);
-      ctx.stroke();
-      // Rich espresso top
-      ctx.fillStyle = '#4B2B1A';
-      ctx.beginPath();
-      ctx.ellipse(cx, cy - 10, 24, 9, 0, 0, Math.PI * 2);
-      ctx.fill();
-      // Gentle steam lines
-      ctx.strokeStyle = '#C99A6B';
-      ctx.lineWidth = 4;
-      ctx.lineCap = 'round';
-      for (const ox of [-10, 8]) {
-        ctx.beginPath();
-        ctx.moveTo(cx + ox, cy - 26);
-        ctx.quadraticCurveTo(cx + ox - 5, cy - 36, cx + ox + 2, cy - 44);
-        ctx.stroke();
-      }
-      ctx.fillStyle = '#3B2A22';
-      ctx.font = '700 24px Nunito, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('Espresso', cx, 158);
-      break;
-    }
+  const iconMap: Record<MenuItemKind | 'happy', [string, string]> = {
+    espresso_cup: ['☕', 'Espresso'],
+    latte_cup: ['🥛', 'Latte'],
+    iced_latte: ['🧊', 'Iced Latte'],
+    iced_matcha: ['🍵', 'Matcha'],
+    croissant: ['🥐', 'Croissant'],
+    sourdough_loaf: ['🍞', 'Sourdough'],
+    avocado_toast: ['🥑', 'Avo Toast'],
+    happy: ['🌿', 'Lovely!'],
+  };
+  const [emoji, label] = iconMap[kind];
 
-    case 'latte_cup': {
-      // Tall warm mug
-      ctx.fillStyle = '#F6E5D4';
-      ctx.strokeStyle = '#3B2A22';
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy + 28, 46, 13, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#FAF3E8';
-      ctx.beginPath();
-      ctx.roundRect(cx - 32, cy - 18, 64, 46, [10, 10, 24, 24]);
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(cx + 34, cy + 4, 13, -Math.PI * 0.5, Math.PI * 0.5);
-      ctx.stroke();
-      // Creamy latte foam + heart
-      ctx.fillStyle = '#C79263';
-      ctx.beginPath();
-      ctx.ellipse(cx, cy - 15, 28, 10, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#FFFBF2';
-      ctx.beginPath();
-      ctx.arc(cx - 5, cy - 16, 5, 0, Math.PI * 2);
-      ctx.arc(cx + 5, cy - 16, 5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#3B2A22';
-      ctx.font = '700 24px Nunito, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('Latte', cx, 158);
-      break;
-    }
+  ctx.font = '700 54px "Segoe UI Emoji", "Apple Color Emoji", Nunito, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(emoji, cx, cy - 4);
 
-    case 'croissant': {
-      ctx.fillStyle = '#E5A352';
-      ctx.strokeStyle = '#3B2A22';
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy + 2, 48, 25, -0.1, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      // Flaky pastry creases
-      ctx.beginPath();
-      ctx.moveTo(cx - 18, cy - 20);
-      ctx.lineTo(cx - 12, cy + 22);
-      ctx.moveTo(cx + 16, cy - 20);
-      ctx.lineTo(cx + 10, cy + 22);
-      ctx.stroke();
-      ctx.fillStyle = '#3B2A22';
-      ctx.font = '700 24px Nunito, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('Croissant', cx, 158);
-      break;
-    }
-
-    case 'sourdough_loaf': {
-      ctx.fillStyle = '#C9874D';
-      ctx.strokeStyle = '#3B2A22';
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy + 4, 48, 32, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      // Artisan flour scores
-      ctx.strokeStyle = '#FAF3E8';
-      ctx.lineWidth = 6;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(cx - 18, cy - 10);
-      ctx.lineTo(cx - 4, cy + 14);
-      ctx.moveTo(cx + 6, cy - 10);
-      ctx.lineTo(cx + 20, cy + 14);
-      ctx.stroke();
-      ctx.fillStyle = '#3B2A22';
-      ctx.font = '700 23px Nunito, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('Sourdough', cx, 158);
-      break;
-    }
-
-    case 'iced_latte':
-    case 'iced_matcha':
-    case 'avocado_toast': {
-      ctx.fillStyle = '#5E8C7A';
-      ctx.font = '700 44px Nunito, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(kind === 'iced_latte' ? '🧊' : kind === 'iced_matcha' ? '🍵' : '🥑', cx, cy + 16);
-      break;
-    }
-
-    case 'happy': {
-      ctx.fillStyle = '#E37A7A';
-      ctx.strokeStyle = '#3B2A22';
-      ctx.lineWidth = 5;
-      const s = 34;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy + s);
-      ctx.bezierCurveTo(cx - s * 1.6, cy - s * 0.1, cx - s * 0.9, cy - s * 1.4, cx, cy - s * 0.35);
-      ctx.bezierCurveTo(cx + s * 0.9, cy - s * 1.4, cx + s * 1.6, cy - s * 0.1, cx, cy + s);
-      ctx.fill();
-      ctx.stroke();
-      break;
-    }
-  }
+  ctx.fillStyle = '#F2ECDF';
+  ctx.font = '700 24px Nunito, sans-serif';
+  ctx.fillText(label, cx, 134);
 
   return finalizeTexture(canvas, 1, 1);
 }

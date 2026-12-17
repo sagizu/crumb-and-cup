@@ -1,7 +1,18 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { AssetRegistry } from './assets';
+import { BotanicalFactory } from './botanicals';
+import {
+  CharacterFactory,
+  type ArticulatedHumanRig,
+  type HumanBuildOptions,
+} from './characters';
 import {
   CART_BOUNDS,
   DAY_END_MINUTES,
@@ -14,6 +25,7 @@ import {
 import { ItemMeshFactory } from './itemMeshes';
 import {
   createAwningTexture,
+  createBotanicalPrintTexture,
   createBrickOvenTexture,
   createBrushedMetalTexture,
   createChalkboardMenuTexture,
@@ -21,14 +33,17 @@ import {
   createFlutedWoodTexture,
   createGaugeDialTexture,
   createGrassTexture,
-  createGravelTexture,
   createMarbleTexture,
   createOrderBoardScreenTexture,
   createOrderBubbleTexture,
+  createPlankFloorTexture,
   createPoliteByeBubbleTexture,
   createProgressRingTexture,
+  createSagePlasterTexture,
   createSignTexture,
   createSkyDomeTexture,
+  createSlatePaverBumpTexture,
+  createSlatePaverTexture,
   createTerracottaTexture,
   createWoodBumpTexture,
   createWoodTexture,
@@ -116,6 +131,7 @@ interface PlayerRig {
   root: THREE.Group;
   bodyGroup: THREE.Group;
   heldAnchor: THREE.Group;
+  human: ArticulatedHumanRig;
   currentItemKey: string | null;
   layer: number;
 }
@@ -134,6 +150,7 @@ interface CustomerRig {
   root: THREE.Group;
   bodyGroup: THREE.Group;
   heldAnchor: THREE.Group;
+  human: ArticulatedHumanRig;
   bubbleSprite: THREE.Sprite;
   bubbleMat: THREE.SpriteMaterial;
   currentBubbleKey: string | null;
@@ -145,6 +162,7 @@ interface CompanionRig {
   root: THREE.Group;
   bodyGroup: THREE.Group;
   heldAnchor: THREE.Group;
+  human: ArticulatedHumanRig;
   currentItemKey: string | null;
   ownedMaterials: THREE.Material[];
 }
@@ -162,49 +180,58 @@ interface ParticleSlot {
   mat: THREE.MeshStandardMaterial;
 }
 
-// Reusable lighting color stops (zero per-frame allocations)
-const SUN_MORNING = new THREE.Color('#FFF3DB');
-const SUN_MIDDAY = new THREE.Color('#FFF8E8');
-const SUN_GOLDEN = new THREE.Color('#FFB868');
-const SUN_DUSK = new THREE.Color('#EC8852');
+// Reusable lighting color stops — Leafy Corner deep earthy daylight & golden-hour warmth
+const SUN_MORNING = new THREE.Color('#FFEAC6');
+const SUN_MIDDAY = new THREE.Color('#FFF2DA');
+const SUN_GOLDEN = new THREE.Color('#FFA954');
+const SUN_DUSK = new THREE.Color('#E07B46');
 
-const SKY_MORNING = new THREE.Color('#FFF8EA');
-const SKY_GOLDEN = new THREE.Color('#FFD9B0');
-const SKY_DUSK = new THREE.Color('#9886A8');
+const SKY_MORNING = new THREE.Color('#D5E5D8');
+const SKY_GOLDEN = new THREE.Color('#EBC59E');
+const SKY_DUSK = new THREE.Color('#7C6E8F');
 
-const GROUND_MORNING = new THREE.Color('#7C9B6E');
-const GROUND_GOLDEN = new THREE.Color('#8A7F5E');
-const GROUND_DUSK = new THREE.Color('#534B60');
+const GROUND_MORNING = new THREE.Color('#3B4B3F');
+const GROUND_GOLDEN = new THREE.Color('#4B4334');
+const GROUND_DUSK = new THREE.Color('#2B2635');
 
-const BG_MORNING = new THREE.Color('#CFE2C9');
-const BG_MIDDAY = new THREE.Color('#D5E7CE');
-const BG_GOLDEN = new THREE.Color('#E3C8A4');
-const BG_DUSK = new THREE.Color('#7A6F8A');
+const BG_MORNING = new THREE.Color('#7E9E7A');
+const BG_MIDDAY = new THREE.Color('#84A47E');
+const BG_GOLDEN = new THREE.Color('#B5926E');
+const BG_DUSK = new THREE.Color('#463E55');
 
-const SKY_DOME_MORNING = new THREE.Color('#FFFFFF');
-const SKY_DOME_GOLDEN = new THREE.Color('#FFD6AA');
-const SKY_DOME_DUSK = new THREE.Color('#7E7299');
+const SKY_DOME_MORNING = new THREE.Color('#F2F7F4');
+const SKY_DOME_GOLDEN = new THREE.Color('#F7C896');
+const SKY_DOME_DUSK = new THREE.Color('#665A7D');
 
 /**
- * Stylized 3D Cozy Diorama renderer powered by Three.js.
+ * Stylized 3D Leafy Corner Cozy Simulation renderer powered by Three.js.
  * Purely reads GameState — never mutates gameplay state.
  */
 export class CrumbAndCupRenderer {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
+  private readonly composerTarget: THREE.WebGLRenderTarget;
+  private readonly composer: EffectComposer;
+  private readonly gtaoPass: GTAOPass;
+  private readonly bloomPass: UnrealBloomPass;
+  private readonly outputPass: OutputPass;
+  private readonly gtaoHiddenBuf: THREE.Object3D[] = [];
   private readonly fpCameras: [THREE.PerspectiveCamera, THREE.PerspectiveCamera];
   private readonly fpViewmodels: [FirstPersonViewmodel, FirstPersonViewmodel];
   private readonly assets = new AssetRegistry();
   private readonly itemFactory = new ItemMeshFactory();
+  private readonly botanicalFactory = new BotanicalFactory();
+  private readonly characterFactory = new CharacterFactory();
   private readonly envRenderTarget: THREE.WebGLRenderTarget;
-  private readonly bgColor = new THREE.Color('#CFE2C9');
+  private readonly bgColor = new THREE.Color('#7E9E7A');
 
   private sunLight!: THREE.DirectionalLight;
   private hemiLight!: THREE.HemisphereLight;
   private fillLight!: THREE.DirectionalLight;
   private skyDomeMat!: THREE.MeshBasicMaterial;
   private readonly garlandLights: THREE.PointLight[] = [];
+  private readonly pendantLights: THREE.PointLight[] = [];
   private readonly pendantBulbMats: THREE.MeshStandardMaterial[] = [];
 
   private readonly textures: THREE.Texture[] = [];
@@ -278,26 +305,6 @@ export class CrumbAndCupRenderer {
   private viewHeight = 800;
 
   private readonly itemMaterials: Record<string, THREE.MeshStandardMaterial> = {};
-  private readonly warmAuraMat: THREE.MeshBasicMaterial;
-  private readonly customerGeoms: {
-    torso: THREE.CylinderGeometry;
-    head: THREE.SphereGeometry;
-    hair: THREE.SphereGeometry;
-    eye: THREE.SphereGeometry;
-    arm: THREE.CapsuleGeometry;
-    shoe: THREE.SphereGeometry;
-    vipBeret: THREE.CylinderGeometry;
-    vipStem: THREE.CylinderGeometry;
-    vipCollar: THREE.TorusGeometry;
-    vipFloorRing: THREE.RingGeometry;
-    cheek: THREE.SphereGeometry;
-    smile: THREE.TorusGeometry;
-    neck: THREE.CylinderGeometry;
-    nose: THREE.SphereGeometry;
-    brow: THREE.BoxGeometry;
-    eyeGlint: THREE.SphereGeometry;
-    collar: THREE.TorusGeometry;
-  };
   private readonly dogGeoms: {
     body: THREE.CapsuleGeometry;
     head: THREE.SphereGeometry;
@@ -338,7 +345,7 @@ export class CrumbAndCupRenderer {
     roomEnv.dispose();
     pmrem.dispose();
     this.scene.environment = this.envRenderTarget.texture;
-    this.scene.environmentIntensity = 0.68;
+    this.scene.environmentIntensity = 0.42;
 
     // Pulled back ~18% so all 3 picnic tables, side trees, green margins, and Crumb & Cup signboard fit comfortably!
     this.camera = new THREE.PerspectiveCamera(31, 16 / 10, 0.5, 160);
@@ -347,6 +354,59 @@ export class CrumbAndCupRenderer {
     // Isometric camera sees world (0) + P1 (1) + P2 (2)
     this.camera.layers.enable(1);
     this.camera.layers.enable(2);
+
+    // Leafy Corner Post-Processing Pipeline for 3/4 Isometric Diorama:
+    // Multisampled HalfFloat RenderTarget (4x MSAA) -> RenderPass -> GTAO (skipping glass/shadows/sky) -> soft UnrealBloom -> ACES OutputPass!
+    this.composerTarget = new THREE.WebGLRenderTarget(
+      this.viewWidth,
+      this.viewHeight,
+      {
+        type: THREE.HalfFloatType,
+        samples: 4,
+      },
+    );
+    this.composer = new EffectComposer(this.renderer, this.composerTarget);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.gtaoPass = new GTAOPass(this.scene, this.camera, this.viewWidth, this.viewHeight);
+    this.gtaoPass.output = GTAOPass.OUTPUT.Default;
+    this.gtaoPass.normalMaterial.side = THREE.DoubleSide;
+    this.gtaoPass.updateGtaoMaterial({
+      radius: 0.42,
+      distanceExponent: 1.8,
+      thickness: 1.4,
+      scale: 1.05,
+      samples: 12,
+      distanceFallOff: 0.9,
+    });
+    this.gtaoPass.blendIntensity = 0.56;
+    // Exclude transparent contact shadows, glass panes, highlights, instanced grass & skyDome from GTAO's opaque G-buffer pass (zero allocations!)
+    const baseGtaoRender = this.gtaoPass.render.bind(this.gtaoPass);
+    const hiddenBuf = this.gtaoHiddenBuf;
+    const gtaoScene = this.scene;
+    this.gtaoPass.render = (renderer, writeBuffer, readBuffer, deltaTime, maskActive) => {
+      hiddenBuf.length = 0;
+      gtaoScene.traverse((obj) => {
+        if (obj.visible && obj.userData.skipGtao) {
+          obj.visible = false;
+          hiddenBuf.push(obj);
+        }
+      });
+      baseGtaoRender(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
+      for (let i = 0; i < hiddenBuf.length; i += 1) {
+        hiddenBuf[i].visible = true;
+      }
+      hiddenBuf.length = 0;
+    };
+    this.composer.addPass(this.gtaoPass);
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(this.viewWidth, this.viewHeight),
+      0.22,
+      0.52,
+      1.35,
+    );
+    this.composer.addPass(this.bloomPass);
+    this.outputPass = new OutputPass();
+    this.composer.addPass(this.outputPass);
 
     // Dual First-Person POV cameras with self-body culling via THREE.Layers!
     const fpCam1 = new THREE.PerspectiveCamera(64, 8 / 10, 0.08, 120);
@@ -375,38 +435,6 @@ export class CrumbAndCupRenderer {
       sourdough_loaf: this.trackTex(createOrderBubbleTexture('sourdough_loaf')),
       avocado_toast: this.trackTex(createOrderBubbleTexture('avocado_toast')),
       happy: this.trackTex(createOrderBubbleTexture('happy')),
-    };
-
-    this.warmAuraMat = this.trackMat(
-      new THREE.MeshBasicMaterial({
-        color: '#F5BA58',
-        transparent: true,
-        opacity: 0.44,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-    );
-
-    this.customerGeoms = {
-      torso: this.trackGeom(new THREE.CylinderGeometry(0.26, 0.34, 0.66, 14)),
-      head: this.trackGeom(new THREE.SphereGeometry(0.34, 16, 14)),
-      hair: this.trackGeom(
-        new THREE.SphereGeometry(0.355, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.58),
-      ),
-      eye: this.trackGeom(new THREE.SphereGeometry(0.042, 8, 8)),
-      arm: this.trackGeom(new THREE.CapsuleGeometry(0.09, 0.22, 6, 8)),
-      shoe: this.trackGeom(new THREE.SphereGeometry(0.13, 8, 8)),
-      vipBeret: this.trackGeom(new THREE.CylinderGeometry(0.4, 0.32, 0.14, 16)),
-      vipStem: this.trackGeom(new THREE.CylinderGeometry(0.03, 0.03, 0.09, 8)),
-      vipCollar: this.trackGeom(new THREE.TorusGeometry(0.29, 0.065, 8, 16)),
-      vipFloorRing: this.trackGeom(new THREE.RingGeometry(0.46, 0.58, 24)),
-      cheek: this.trackGeom(new THREE.SphereGeometry(0.052, 8, 8)),
-      smile: this.trackGeom(new THREE.TorusGeometry(0.075, 0.016, 6, 12, Math.PI)),
-      neck: this.trackGeom(new THREE.CylinderGeometry(0.11, 0.13, 0.16, 12)),
-      nose: this.trackGeom(new THREE.SphereGeometry(0.036, 8, 8)),
-      brow: this.trackGeom(new THREE.BoxGeometry(0.095, 0.02, 0.02)),
-      eyeGlint: this.trackGeom(new THREE.SphereGeometry(0.015, 6, 6)),
-      collar: this.trackGeom(new THREE.TorusGeometry(0.24, 0.045, 8, 16)),
     };
 
     this.dogGeoms = {
@@ -546,86 +574,92 @@ export class CrumbAndCupRenderer {
   private createFirstPersonViewmodel(player: PlayerState): FirstPersonViewmodel {
     const vmScene = new THREE.Scene();
     vmScene.environment = this.envRenderTarget.texture;
-    vmScene.environmentIntensity = 0.72;
+    vmScene.environmentIntensity = 0.48;
     const vmCamera = new THREE.PerspectiveCamera(54, 8 / 10, 0.05, 10);
     vmCamera.position.set(0, 0, 0);
 
-    const vmHemi = new THREE.HemisphereLight('#FFF8EA', '#C49A6C', 1.15);
+    const vmHemi = new THREE.HemisphereLight('#EAECE2', '#5A4A38', 0.82);
     vmScene.add(vmHemi);
-    const vmKey = new THREE.DirectionalLight('#FFF3DB', 1.25);
+    const vmKey = new THREE.DirectionalLight('#FFE9C8', 1.45);
     vmKey.position.set(1.4, 2.2, 2.0);
     vmScene.add(vmKey);
 
     const handRig = new THREE.Group();
     const cuffMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: player.apronColor, roughness: 0.72 }),
+      new THREE.MeshStandardMaterial({ color: player.apronColor, roughness: 0.78 }),
+    );
+    const linenSleeveMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#EAE1D1', roughness: 0.84 }),
+    );
+    const naturalSkinMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#E3B994', roughness: 0.62 }),
     );
 
-    const fingerGeom = this.trackGeom(new THREE.CapsuleGeometry(0.011, 0.038, 5, 8));
-    const thumbGeom = this.trackGeom(new THREE.CapsuleGeometry(0.013, 0.032, 5, 8));
+    const fingerGeom = this.trackGeom(new THREE.CapsuleGeometry(0.007, 0.042, 6, 8));
+    const thumbGeom = this.trackGeom(new THREE.CapsuleGeometry(0.0085, 0.034, 6, 8));
 
     const buildHand = (side: -1 | 1): THREE.Group => {
       const g = new THREE.Group();
-      // Rolled linen forearm sleeve
+      // Slender rolled linen forearm sleeve
       const sleeve = new THREE.Mesh(
-        this.trackGeom(new THREE.CylinderGeometry(0.048, 0.062, 0.28, 14)),
-        this.itemMaterials.shirtCream,
+        this.trackGeom(new THREE.CylinderGeometry(0.038, 0.05, 0.28, 14)),
+        linenSleeveMat,
       );
       sleeve.rotation.x = Math.PI * 0.47;
       sleeve.position.set(0, -0.022, 0.145);
       g.add(sleeve);
 
-      // Colored canvas barista cuff
+      // Subtle muted canvas barista cuff
       const cuff = new THREE.Mesh(
-        this.trackGeom(new THREE.CylinderGeometry(0.051, 0.052, 0.042, 14)),
+        this.trackGeom(new THREE.CylinderGeometry(0.041, 0.042, 0.036, 14)),
         cuffMat,
       );
       cuff.rotation.x = Math.PI * 0.47;
       cuff.position.set(0, -0.008, 0.022);
       g.add(cuff);
 
-      // Tapered wrist
+      // Slender tapered wrist
       const wrist = new THREE.Mesh(
-        this.trackGeom(new THREE.CylinderGeometry(0.034, 0.04, 0.055, 12)),
-        this.itemMaterials.skinWarm,
+        this.trackGeom(new THREE.CylinderGeometry(0.028, 0.034, 0.055, 12)),
+        naturalSkinMat,
       );
       wrist.rotation.x = Math.PI * 0.48;
       wrist.position.set(0, -0.004, -0.022);
       g.add(wrist);
 
-      // Anatomically flattened sculpted palm
+      // Sleek beveled anatomical palm
       const palm = new THREE.Mesh(
-        this.trackGeom(new THREE.BoxGeometry(0.082, 0.032, 0.084)),
-        this.itemMaterials.skinWarm,
+        this.trackGeom(new RoundedBoxGeometry(0.068, 0.024, 0.078, 2, 0.009)),
+        naturalSkinMat,
       );
       palm.position.set(0, -0.004, -0.072);
-      palm.rotation.z = side * 0.14;
+      palm.rotation.z = side * 0.12;
       g.add(palm);
 
-      // 4 articulated curved fingers (index -> pinky)
+      // 4 slender natural human fingers
       const fingerOffsets: [number, number, number][] = [
-        [-0.03 * side, 0.006, 0.96],
-        [-0.01 * side, 0.008, 1.06],
-        [0.012 * side, 0.006, 1.0],
-        [0.032 * side, 0.002, 0.82],
+        [-0.024 * side, 0.004, 0.96],
+        [-0.008 * side, 0.006, 1.08],
+        [0.009 * side, 0.004, 1.0],
+        [0.025 * side, 0.001, 0.8],
       ];
       for (const [fx, fy, fScale] of fingerOffsets) {
-        const finger = new THREE.Mesh(fingerGeom, this.itemMaterials.skinWarm);
-        finger.position.set(fx, fy - 0.004, -0.125 - fScale * 0.012);
-        finger.rotation.x = Math.PI * 0.36;
+        const finger = new THREE.Mesh(fingerGeom, naturalSkinMat);
+        finger.position.set(fx, fy - 0.004, -0.122 - fScale * 0.012);
+        finger.rotation.x = Math.PI * 0.38;
         finger.scale.set(1, fScale, 1);
         g.add(finger);
       }
 
-      // Opposable angled thumb
-      const thumb = new THREE.Mesh(thumbGeom, this.itemMaterials.skinWarm);
-      thumb.position.set(-0.048 * side, 0.005, -0.082);
-      thumb.rotation.x = Math.PI * 0.38;
-      thumb.rotation.z = side * 0.58;
+      // Natural opposable thumb
+      const thumb = new THREE.Mesh(thumbGeom, naturalSkinMat);
+      thumb.position.set(-0.04 * side, 0.004, -0.082);
+      thumb.rotation.x = Math.PI * 0.4;
+      thumb.rotation.z = side * 0.56;
       g.add(thumb);
 
-      g.position.set(side * 0.21, -0.22, -0.46);
-      g.rotation.y = side * -0.18;
+      g.position.set(side * 0.23, -0.275, -0.49);
+      g.rotation.y = side * -0.16;
       return g;
     };
 
@@ -659,11 +693,12 @@ export class CrumbAndCupRenderer {
   }
 
   private buildLighting(): void {
-    this.hemiLight = new THREE.HemisphereLight('#FFF8EA', '#7C9B6E', 0.9);
+    // Leafy Corner high-contrast natural lighting: calm shaded ambient + warm diagonal sun casting long soft shadows!
+    this.hemiLight = new THREE.HemisphereLight('#D5E5D8', '#3B4B3F', 0.5);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight('#FFF3DB', 1.55);
-    this.sunLight.position.set(14, 24, 13);
+    this.sunLight = new THREE.DirectionalLight('#FFEAC6', 2.2);
+    this.sunLight.position.set(18, 19, 13);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.width = 2048;
     this.sunLight.shadow.mapSize.height = 2048;
@@ -675,14 +710,23 @@ export class CrumbAndCupRenderer {
     this.sunLight.shadow.camera.bottom = -18;
     this.sunLight.shadow.bias = -0.0004;
     this.sunLight.shadow.normalBias = 0.03;
-    this.sunLight.shadow.radius = 3.2;
+    this.sunLight.shadow.radius = 3.5;
     this.sunLight.shadow.camera.layers.enable(1);
     this.sunLight.shadow.camera.layers.enable(2);
     this.scene.add(this.sunLight);
 
-    this.fillLight = new THREE.DirectionalLight('#FFE5C8', 0.36);
+    this.fillLight = new THREE.DirectionalLight('#BCD0C8', 0.24);
     this.fillLight.position.set(-14, 11, -10);
     this.scene.add(this.fillLight);
+
+    // 2 practical warm interior PointLights pooling golden light from the Edison pendants onto the shaded marble counters!
+    const cartZ = toZ(CART_BOUNDS.y + CART_BOUNDS.h * 0.5);
+    for (const px of [-4.1, 3.6]) {
+      const pLight = new THREE.PointLight('#FFB85E', 1.45, 9.2, 1.55);
+      pLight.position.set(px, 2.35, cartZ - 0.6);
+      this.scene.add(pLight);
+      this.pendantLights.push(pLight);
+    }
 
     // 3 lightweight warm amber PointLights for automatic 17:30 garland glow (no shadows -> locked 60 FPS!)
     const garlandLightCoords: [number, number, number][] = [
@@ -705,58 +749,63 @@ export class CrumbAndCupRenderer {
       1,
     );
 
-    // Arc sun smoothly from east morning -> high midday -> low golden west sunset
-    const sunAngle = THREE.MathUtils.lerp(0.35, Math.PI - 0.3, progress);
-    const sunX = Math.cos(sunAngle) * 20;
-    const sunY = Math.max(9.5, Math.sin(sunAngle) * 26);
-    const sunZ = THREE.MathUtils.lerp(14, 9, progress);
+    // Lower diagonal sun arc for signature Leafy Corner long soft shadows across stone & floorboards!
+    const sunAngle = THREE.MathUtils.lerp(0.32, Math.PI - 0.28, progress);
+    const sunX = Math.cos(sunAngle) * 21;
+    const sunY = Math.max(9.0, Math.sin(sunAngle) * 21);
+    const sunZ = THREE.MathUtils.lerp(15, 10, progress);
     this.sunLight.position.set(sunX, sunY, sunZ);
 
     if (progress < 0.45) {
-      // 07:00 -> 12:24 Morning to Midday
+      // 07:00 -> 12:24 Crisp Morning to Sunlit Midday
       const k = progress / 0.45;
       this.sunLight.color.copy(SUN_MORNING).lerp(SUN_MIDDAY, k);
-      this.sunLight.intensity = THREE.MathUtils.lerp(1.5, 1.65, k);
+      this.sunLight.intensity = THREE.MathUtils.lerp(2.1, 2.35, k);
       this.hemiLight.color.copy(SKY_MORNING);
       this.hemiLight.groundColor.copy(GROUND_MORNING);
-      this.hemiLight.intensity = THREE.MathUtils.lerp(0.88, 0.96, k);
+      this.hemiLight.intensity = THREE.MathUtils.lerp(0.46, 0.54, k);
       this.bgColor.copy(BG_MORNING).lerp(BG_MIDDAY, k);
       this.skyDomeMat.color.copy(SKY_DOME_MORNING);
-      this.renderer.toneMappingExposure = 1.06;
+      this.renderer.toneMappingExposure = 1.02;
     } else if (progress < 0.8) {
-      // 12:24 -> 16:36 Midday to Golden Hour
+      // 12:24 -> 16:36 Midday to Rich Golden Hour
       const k = (progress - 0.45) / 0.35;
       this.sunLight.color.copy(SUN_MIDDAY).lerp(SUN_GOLDEN, k);
-      this.sunLight.intensity = THREE.MathUtils.lerp(1.65, 1.38, k);
+      this.sunLight.intensity = THREE.MathUtils.lerp(2.35, 1.85, k);
       this.hemiLight.color.copy(SKY_MORNING).lerp(SKY_GOLDEN, k);
       this.hemiLight.groundColor.copy(GROUND_MORNING).lerp(GROUND_GOLDEN, k);
-      this.hemiLight.intensity = THREE.MathUtils.lerp(0.96, 0.8, k);
+      this.hemiLight.intensity = THREE.MathUtils.lerp(0.54, 0.44, k);
       this.bgColor.copy(BG_MIDDAY).lerp(BG_GOLDEN, k);
       this.skyDomeMat.color.copy(SKY_DOME_MORNING).lerp(SKY_DOME_GOLDEN, k);
-      this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.06, 1.04, k);
+      this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.02, 0.98, k);
     } else {
-      // 16:36 -> 19:00 Golden Hour into Cozy Sunset Dusk
+      // 16:36 -> 19:00 Golden Hour into Moody Cozy Dusk
       const k = (progress - 0.8) / 0.2;
       this.sunLight.color.copy(SUN_GOLDEN).lerp(SUN_DUSK, k);
-      this.sunLight.intensity = THREE.MathUtils.lerp(1.38, 0.68, k);
+      this.sunLight.intensity = THREE.MathUtils.lerp(1.85, 0.72, k);
       this.hemiLight.color.copy(SKY_GOLDEN).lerp(SKY_DUSK, k);
       this.hemiLight.groundColor.copy(GROUND_GOLDEN).lerp(GROUND_DUSK, k);
-      this.hemiLight.intensity = THREE.MathUtils.lerp(0.8, 0.56, k);
+      this.hemiLight.intensity = THREE.MathUtils.lerp(0.44, 0.34, k);
       this.bgColor.copy(BG_GOLDEN).lerp(BG_DUSK, k);
       this.skyDomeMat.color.copy(SKY_DOME_GOLDEN).lerp(SKY_DOME_DUSK, k);
-      this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.04, 0.98, k);
+      this.renderer.toneMappingExposure = THREE.MathUtils.lerp(0.98, 0.94, k);
     }
 
     if (this.scene.fog instanceof THREE.Fog) {
       this.scene.fog.color.copy(this.bgColor);
     }
 
-    // Automatic String Lights (Garlands) & Edison Pendant Lamps brightening warmly at 17:30!
+    // Practical Edison Pendant Lamps & 17:30 String Lights glowing warmly inside the shaded awning!
     const t = state.timeElapsed;
-    const pendantIntensity = state.garlandsOn ? 2.4 : 0.92;
+    const pendantEmissive = state.garlandsOn ? 2.6 : 1.15;
+    const pendantLightPow = state.garlandsOn ? 2.55 : 1.45;
     for (let i = 0; i < this.pendantBulbMats.length; i += 1) {
       this.pendantBulbMats[i].emissiveIntensity =
-        pendantIntensity + Math.sin(t * 2.2 + i * 1.1) * 0.08;
+        pendantEmissive + Math.sin(t * 2.2 + i * 1.1) * 0.08;
+    }
+    for (let i = 0; i < this.pendantLights.length; i += 1) {
+      this.pendantLights[i].intensity =
+        pendantLightPow + Math.sin(t * 2.0 + i * 1.4) * 0.1;
     }
     if (state.garlandsOn) {
       for (let i = 0; i < this.garlandBulbs.length; i += 1) {
@@ -792,12 +841,14 @@ export class CrumbAndCupRenderer {
       this.trackGeom(new THREE.SphereGeometry(86, 32, 20)),
       this.skyDomeMat,
     );
+    skyDome.userData.skipGtao = true;
     skyDome.renderOrder = -10;
     this.scene.add(skyDome);
 
     const grassTex = this.trackTex(createGrassTexture());
-    const gravelTex = this.trackTex(createGravelTexture());
-    const fenceWoodTex = this.trackTex(createWoodTexture('#C59567', '#9A6C41', 4));
+    const slateTex = this.trackTex(createSlatePaverTexture());
+    const slateBumpTex = this.trackTex(createSlatePaverBumpTexture());
+    const fenceWoodTex = this.trackTex(createWoodTexture('#8C6442', '#624328', 4));
 
     const lawn = new THREE.Mesh(
       this.trackGeom(new THREE.PlaneGeometry(78, 58)),
@@ -807,61 +858,67 @@ export class CrumbAndCupRenderer {
     lawn.receiveShadow = true;
     this.scene.add(lawn);
 
-    const gravelMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ map: gravelTex, roughness: 0.92 }),
+    // Leafy Corner Slate Cobblestone Pavers with subtle mortar relief & mossy curb trim!
+    const slateMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        map: slateTex,
+        bumpMap: slateBumpTex,
+        bumpScale: 0.04,
+        roughness: 0.84,
+      }),
     );
-    const gravelBorderMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: '#D3BF9F', roughness: 0.95 }),
+    const stoneCurbMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#454E4F', roughness: 0.9 }),
     );
 
-    const addGravelPad = (cx: number, cz: number, w: number, d: number, y = 0.015) => {
+    const addStonePatio = (cx: number, cz: number, w: number, d: number, y = 0.015) => {
       const border = new THREE.Mesh(
-        this.trackGeom(new THREE.BoxGeometry(w + 0.35, 0.04, d + 0.35)),
-        gravelBorderMat,
+        this.trackGeom(new RoundedBoxGeometry(w + 0.36, 0.055, d + 0.36, 2, 0.015)),
+        stoneCurbMat,
       );
-      border.position.set(cx, y - 0.005, cz);
+      border.position.set(cx, y - 0.006, cz);
       border.receiveShadow = true;
       this.scene.add(border);
 
       const pad = new THREE.Mesh(
-        this.trackGeom(new THREE.BoxGeometry(w, 0.05, d)),
-        gravelMat,
+        this.trackGeom(new THREE.BoxGeometry(w, 0.052, d)),
+        slateMat,
       );
       pad.position.set(cx, y, cz);
       pad.receiveShadow = true;
       this.scene.add(pad);
     };
 
-    addGravelPad(0, -3.2, 23.6, 8.2);
-    addGravelPad(0, 2.2, 8.8, 4.5);
+    addStonePatio(0, -3.2, 23.6, 8.2);
+    addStonePatio(0, 2.2, 8.8, 4.5);
 
-    const stoneGeom = this.trackGeom(new THREE.CylinderGeometry(0.75, 0.82, 0.08, 16));
+    const stoneGeom = this.trackGeom(new RoundedBoxGeometry(1.3, 0.075, 0.88, 2, 0.025));
     const stonePositions: [number, number, number][] = [
-      [-5.4, 0.03, 2.1],
-      [-7.2, 0.03, 2.8],
-      [5.4, 0.03, 2.1],
-      [7.2, 0.03, 2.8],
-      [0, 0.03, 5.4],
-      [0, 0.03, 7.6],
+      [-5.4, 0.025, 2.1],
+      [-7.2, 0.025, 2.8],
+      [5.4, 0.025, 2.1],
+      [7.2, 0.025, 2.8],
+      [0, 0.025, 5.4],
+      [0, 0.025, 7.6],
     ];
     for (const [sx, sy, sz] of stonePositions) {
-      const stone = new THREE.Mesh(stoneGeom, gravelMat);
+      const stone = new THREE.Mesh(stoneGeom, slateMat);
       stone.position.set(sx, sy, sz);
-      stone.scale.set(1.15, 1, 0.72);
       stone.receiveShadow = true;
       this.scene.add(stone);
     }
 
-    // Wooden garden fence along north edge
+    // Rustic weathered cedar picket garden fence along north edge (Leafy Corner garden border!)
     const fenceMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ map: fenceWoodTex, roughness: 0.8 }),
+      new THREE.MeshStandardMaterial({ map: fenceWoodTex, roughness: 0.86 }),
     );
-    const postGeom = this.trackGeom(new THREE.BoxGeometry(0.28, 1.15, 0.28));
+    const postGeom = this.trackGeom(new THREE.BoxGeometry(0.24, 1.18, 0.24));
+    const picketGeom = this.trackGeom(new THREE.BoxGeometry(0.14, 0.96, 0.06));
     const northZ = -8.4;
 
     for (const ry of [0.35, 0.82]) {
       const rail = new THREE.Mesh(
-        this.trackGeom(new THREE.BoxGeometry(32.4, 0.14, 0.12)),
+        this.trackGeom(new THREE.BoxGeometry(32.4, 0.12, 0.1)),
         fenceMat,
       );
       rail.position.set(0, ry, northZ);
@@ -871,52 +928,21 @@ export class CrumbAndCupRenderer {
     }
     for (let x = -16; x <= 16; x += 2.5) {
       const post = new THREE.Mesh(postGeom, fenceMat);
-      post.position.set(x, 0.56, northZ);
+      post.position.set(x, 0.58, northZ);
       post.castShadow = true;
       post.receiveShadow = true;
       this.scene.add(post);
     }
-
-    // Leafy Corner charm: tiny 3D wildflower clusters dotting the sunny meadow grass!
-    const stemMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: '#638C54', roughness: 0.85 }),
-    );
-    const flowerMats = [
-      this.trackMat(new THREE.MeshStandardMaterial({ color: '#FFFBF0', roughness: 0.6 })),
-      this.trackMat(new THREE.MeshStandardMaterial({ color: '#F9D66B', roughness: 0.6 })),
-      this.trackMat(new THREE.MeshStandardMaterial({ color: '#F0A4A4', roughness: 0.6 })),
-      this.trackMat(new THREE.MeshStandardMaterial({ color: '#C6B3E6', roughness: 0.6 })),
-    ];
-    const stemGeom = this.trackGeom(new THREE.CylinderGeometry(0.03, 0.04, 0.22, 6));
-    const petalGeom = this.trackGeom(new THREE.SphereGeometry(0.09, 8, 8));
-
-    const wildflowerClusters: [number, number][] = [
-      [-12.2, 6.2],
-      [-9.8, 7.6],
-      [-4.2, 7.8],
-      [4.4, 7.4],
-      [10.2, 7.2],
-      [12.8, 1.4],
-      [-13.0, -0.4],
-      [6.2, 4.6],
-      [-6.8, 6.8],
-      [13.4, 6.4],
-    ];
-    for (let i = 0; i < wildflowerClusters.length; i += 1) {
-      const [fx, fz] = wildflowerClusters[i];
-      for (let j = 0; j < 3; j += 1) {
-        const ox = (j - 1) * 0.26;
-        const oz = ((i + j) % 2 === 0 ? 1 : -1) * 0.18;
-        const stem = new THREE.Mesh(stemGeom, stemMat);
-        stem.position.set(fx + ox, 0.11, fz + oz);
-        this.scene.add(stem);
-
-        const bloom = new THREE.Mesh(petalGeom, flowerMats[(i + j) % flowerMats.length]);
-        bloom.position.set(fx + ox, 0.24, fz + oz);
-        bloom.scale.set(1.15, 0.75, 1.15);
-        this.scene.add(bloom);
-      }
+    for (let x = -15.5; x <= 15.5; x += 0.62) {
+      const picket = new THREE.Mesh(picketGeom, fenceMat);
+      picket.position.set(x, 0.48, northZ + 0.06);
+      picket.castShadow = true;
+      picket.receiveShadow = true;
+      this.scene.add(picket);
     }
+
+    // Leafy Corner Instanced Wildflower Meadow: ~2,200 3D curved grass blades + ~260 blue/cream/gold wildflowers (2 draw calls!)
+    this.botanicalFactory.buildInstancedMeadow(this.scene);
   }
 
   private buildUnifiedCoffeeCart(): void {
@@ -926,17 +952,22 @@ export class CrumbAndCupRenderer {
     const cw = toSize(CART_BOUNDS.w);
     const cd = toSize(CART_BOUNDS.h);
 
-    const oakTex = this.trackTex(createWoodTexture('#CFA06F', '#A37447', 8));
-    const darkOakTex = this.trackTex(createWoodTexture('#9C6E45', '#744E2D', 5));
+    const plankFloorTex = this.trackTex(createPlankFloorTexture());
+    const darkOakTex = this.trackTex(createWoodTexture('#7A5434', '#583A20', 5));
     const flutedTex = this.trackTex(createFlutedWoodTexture());
     const flutedBumpTex = this.trackTex(createFlutedWoodBumpTexture());
+    const sagePlasterTex = this.trackTex(createSagePlasterTexture());
+    const monsteraPrintTex = this.trackTex(createBotanicalPrintTexture('monstera'));
+    const fernPrintTex = this.trackTex(createBotanicalPrintTexture('fern'));
     const awningTex = this.trackTex(createAwningTexture());
     const chalkboardTex = this.trackTex(createChalkboardMenuTexture());
     const signTex = this.trackTex(
-      createSignTexture('Crumb & Cup', '#3E2B22', '#FAF2E6', 'Coffee Cart & Bakery'),
+      createSignTexture('Crumb & Cup', '#2B3E34', '#F3EBDC', 'Botanical Coffee Cart & Bakery'),
     );
 
-    const oakMat = this.trackMat(new THREE.MeshStandardMaterial({ map: oakTex, roughness: 0.72 }));
+    const floorPlankMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ map: plankFloorTex, roughness: 0.78 }),
+    );
     const darkOakMat = this.trackMat(
       new THREE.MeshStandardMaterial({ map: darkOakTex, roughness: 0.76 }),
     );
@@ -948,8 +979,11 @@ export class CrumbAndCupRenderer {
         roughness: 0.68,
       }),
     );
-    const creamMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: '#F8EFE1', roughness: 0.68 }),
+    const sageWallMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ map: sagePlasterTex, roughness: 0.84 }),
+    );
+    const creamTrimMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#EAE0CC', roughness: 0.68 }),
     );
     const brassCartMat = this.trackMat(
       new THREE.MeshStandardMaterial({
@@ -965,14 +999,14 @@ export class CrumbAndCupRenderer {
     const awningMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         map: awningTex,
-        roughness: 0.86,
+        roughness: 0.88,
         side: THREE.DoubleSide,
       }),
     );
 
     const deck = new THREE.Mesh(
       this.trackGeom(new RoundedBoxGeometry(cw + 0.5, 0.22, cd + 0.4, 2, 0.025)),
-      oakMat,
+      floorPlankMat,
     );
     deck.position.set(cx, 0.11, cz);
     deck.castShadow = true;
@@ -997,7 +1031,7 @@ export class CrumbAndCupRenderer {
     backWainscot.receiveShadow = true;
     cartGroup.add(backWainscot);
 
-    // Molded oak chair-rail separating fluted wainscot and warm cream plaster
+    // Molded oak chair-rail separating fluted wainscot and Leafy Corner sage-green plastered wall
     const chairRail = new THREE.Mesh(
       this.trackGeom(new RoundedBoxGeometry(cw + 0.38, 0.08, 0.3, 2, 0.02)),
       darkOakMat,
@@ -1008,12 +1042,51 @@ export class CrumbAndCupRenderer {
 
     const backUpper = new THREE.Mesh(
       this.trackGeom(new THREE.BoxGeometry(cw + 0.3, 1.55, 0.22)),
-      creamMat,
+      sageWallMat,
     );
     backUpper.position.set(cx, 2.12, backZ);
     backUpper.castShadow = true;
     backUpper.receiveShadow = true;
     cartGroup.add(backUpper);
+
+    // Leafy Corner signature rounded cream architectural cornice cap trim across top of back wall!
+    const topCornice = new THREE.Mesh(
+      this.trackGeom(new RoundedBoxGeometry(cw + 0.42, 0.12, 0.32, 2, 0.03)),
+      creamTrimMat,
+    );
+    topCornice.position.set(cx, 2.9, backZ + 0.01);
+    cartGroup.add(topCornice);
+
+    // Framed Botanical Art Prints (Monstera & Fern) mounted cleanly on the sage plaster wall!
+    const printFrameGeom = this.trackGeom(new RoundedBoxGeometry(0.84, 1.04, 0.06, 2, 0.015));
+    const printFaceGeom = this.trackGeom(new THREE.PlaneGeometry(0.72, 0.92));
+    const printSpecs: [number, THREE.CanvasTexture][] = [
+      [cx + 0.42, monsteraPrintTex],
+      [cx + 5.75, fernPrintTex],
+    ];
+    for (const [px, pTex] of printSpecs) {
+      const frame = new THREE.Mesh(printFrameGeom, darkOakMat);
+      frame.position.set(px, 2.14, backZ + 0.13);
+      frame.castShadow = true;
+      cartGroup.add(frame);
+      const face = new THREE.Mesh(
+        printFaceGeom,
+        this.trackMat(new THREE.MeshStandardMaterial({ map: pTex, roughness: 0.72 })),
+      );
+      face.position.set(px, 2.14, backZ + 0.165);
+      cartGroup.add(face);
+    }
+
+    // 2 Leafy Corner 3-Tier Dark-Iron & Oak Botanical Plant Racks flanking the café patio (clear of supply_crate!)
+    const leftRack = this.botanicalFactory.createTieredPlantRack();
+    leftRack.position.set(cx - cw * 0.5 - 3.3, 0, cz - 1.5);
+    leftRack.rotation.y = 0.32;
+    cartGroup.add(leftRack);
+
+    const rightRack = this.botanicalFactory.createTieredPlantRack();
+    rightRack.position.set(cx + cw * 0.5 + 1.45, 0, cz - 1.45);
+    rightRack.rotation.y = -0.26;
+    cartGroup.add(rightRack);
 
     // Back oak barista shelf with brass support brackets, ceramic canisters & glass syrup bottles!
     const backShelf = new THREE.Mesh(
@@ -1243,115 +1316,51 @@ export class CrumbAndCupRenderer {
   }
 
   private buildPerimeterTreesAndGarlands(): void {
-    const trunkMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: '#7D583B', roughness: 0.9 }),
-    );
-    const leafMats = [
-      this.trackMat(new THREE.MeshStandardMaterial({ color: '#6E9560', roughness: 0.85 })),
-      this.trackMat(new THREE.MeshStandardMaterial({ color: '#83AA70', roughness: 0.85 })),
-      this.trackMat(new THREE.MeshStandardMaterial({ color: '#5A7F50', roughness: 0.88 })),
-    ];
-
-    const addTree = (x: number, z: number, scale: number, phase: number) => {
-      const tree = new THREE.Group();
-      tree.position.set(x, 0, z);
-
-      const trunk = new THREE.Mesh(
-        this.trackGeom(new THREE.CylinderGeometry(0.24 * scale, 0.36 * scale, 2.2 * scale, 10)),
-        trunkMat,
+    const addTree = (
+      x: number,
+      z: number,
+      scale: number,
+      phase: number,
+      autumnAccent = false,
+    ) => {
+      const { root, canopy } = this.botanicalFactory.createLayeredTree(
+        scale,
+        autumnAccent,
       );
-      trunk.position.y = 1.1 * scale;
-      trunk.castShadow = true;
-      trunk.receiveShadow = true;
-      tree.add(trunk);
-
-      const canopy = new THREE.Group();
-      canopy.position.y = 2.45 * scale;
-      const puffs: [number, number, number, number, number][] = [
-        [0, 0.4, 0, 1.35, 0],
-        [-0.75, 0.05, 0.35, 1.0, 1],
-        [0.75, 0.1, -0.25, 1.05, 2],
-        [0.15, 0.15, 0.72, 0.95, 1],
-        [-0.2, 0.85, -0.2, 0.9, 0],
-      ];
-      for (const [px, py, pz, r, mi] of puffs) {
-        const puff = new THREE.Mesh(
-          this.trackGeom(new THREE.IcosahedronGeometry(r * scale, 2)),
-          leafMats[mi],
-        );
-        puff.position.set(px * scale, py * scale, pz * scale);
-        puff.castShadow = true;
-        puff.receiveShadow = true;
-        canopy.add(puff);
-      }
-
-      tree.add(canopy);
-      this.scene.add(tree);
+      root.position.set(x, 0, z);
+      this.scene.add(root);
       this.treeCanopies.push({ group: canopy, phase });
     };
 
-    // Lush trees framing all four yard edges nicely inside the wider camera view
-    addTree(-14.0, -6.2, 1.15, 0);
-    addTree(14.2, -5.8, 1.2, 1.3);
-    addTree(-14.8, 5.2, 1.08, 2.4);
-    addTree(14.8, 5.4, 1.12, 3.7);
-    addTree(-11.4, -8.2, 0.88, 4.9);
-    addTree(11.6, -8.1, 0.92, 5.6);
+    // Lush natural branching trees framing all four yard edges (including autumn maple accent like Leafy Corner!)
+    addTree(-14.0, -6.2, 1.15, 0, false);
+    addTree(14.2, -5.8, 1.2, 1.3, true);
+    addTree(-14.8, 5.2, 1.08, 2.4, false);
+    addTree(14.8, 5.4, 1.12, 3.7, false);
+    addTree(-11.4, -8.2, 0.88, 4.9, false);
+    addTree(11.6, -8.1, 0.92, 5.6, true);
 
-    // Rich 3D Leafy Potted Plants flanking the cart and picnic tables (Leafy Corner vibe!)
-    const clayMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        map: this.trackTex(createTerracottaTexture()),
-        roughness: 0.78,
-      }),
-    );
-    const potGeom = this.trackGeom(new THREE.CylinderGeometry(0.42, 0.3, 0.56, 14));
-    const leafBladeGeom = this.trackGeom(new THREE.BoxGeometry(0.18, 0.45, 0.06));
-
-    const addLeafyPot = (px: number, pz: number, scale = 1) => {
-      const group = new THREE.Group();
-      group.position.set(px, 0, pz);
-      group.scale.setScalar(scale);
-
-      const pot = new THREE.Mesh(potGeom, clayMat);
-      pot.position.y = 0.28;
-      pot.castShadow = true;
-      pot.receiveShadow = true;
-      group.add(pot);
-
-      // Multi-layered 3D botanical leaves + core foliage
-      const core = new THREE.Mesh(
-        this.trackGeom(new THREE.IcosahedronGeometry(0.38, 1)),
-        leafMats[0],
-      );
-      core.position.y = 0.72;
-      core.castShadow = true;
-      group.add(core);
-
-      for (let i = 0; i < 6; i += 1) {
-        const angle = (i / 6) * Math.PI * 2;
-        const leaf = new THREE.Mesh(leafBladeGeom, leafMats[i % 2 === 0 ? 1 : 2]);
-        leaf.position.set(Math.cos(angle) * 0.24, 0.82, Math.sin(angle) * 0.24);
-        leaf.rotation.set(Math.sin(angle) * 0.48, -angle, -Math.cos(angle) * 0.48);
-        leaf.castShadow = true;
-        group.add(leaf);
-      }
-
-      this.scene.add(group);
-    };
-
-    const potCoords: [number, number, number][] = [
-      [-10.4, -4.6, 1.05],
-      [11.4, -5.0, 1.05],
-      [-12.6, 1.8, 1.0],
-      [-12.6, 4.8, 0.92],
-      [12.6, 4.8, 0.92],
-      [-4.8, 5.2, 0.82],
-      [4.8, 5.2, 0.82],
-      [-8.9, -0.4, 0.85],
+    // Real Sculpted Botanical Houseplants (Monstera, Fern, Snake Plant, Trailing Pothos) around the patio!
+    const potSpecs: [
+      number,
+      number,
+      number,
+      'monstera' | 'fern' | 'snake_plant' | 'pothos',
+      'terracotta' | 'cream' | 'sage' | 'ochre' | 'charcoal',
+    ][] = [
+      [-11.8, -1.6, 1.42, 'monstera', 'terracotta'],
+      [11.4, -5.0, 1.45, 'fern', 'sage'],
+      [-12.6, 1.8, 1.38, 'snake_plant', 'cream'],
+      [-12.6, 4.8, 1.32, 'pothos', 'ochre'],
+      [12.6, 4.8, 1.35, 'monstera', 'terracotta'],
+      [-4.8, 5.2, 1.18, 'fern', 'cream'],
+      [4.8, 5.2, 1.18, 'snake_plant', 'terracotta'],
+      [-10.8, 0.9, 1.22, 'pothos', 'sage'],
     ];
-    for (const [px, pz, sc] of potCoords) {
-      addLeafyPot(px, pz, sc);
+    for (const [px, pz, sc, species, tone] of potSpecs) {
+      const plant = this.botanicalFactory.createHouseplant(species, tone, sc);
+      plant.position.set(px, 0, pz);
+      this.scene.add(plant);
     }
 
     // Festive String Lights (Garlands) from the Cart corners to the side yard trees + across the terrace
@@ -1561,7 +1570,6 @@ export class CrumbAndCupRenderer {
       brassMat,
       physicalGlassMat,
       umbrellaMat,
-      foliageMat,
       brickOvenMat,
       castIronMat,
     } = this.stationSharedMats;
@@ -1779,6 +1787,7 @@ export class CrumbAndCupRenderer {
             ownGeom(new THREE.LatheGeometry(hopperPts, 20)),
             physicalGlassMat,
           );
+          glassHopper.userData.skipGtao = true;
           grinderBody.add(glassHopper);
 
           // Oiled walnut hopper lid with brass knob
@@ -2462,6 +2471,7 @@ export class CrumbAndCupRenderer {
             ownGeom(new THREE.BoxGeometry(0.84, 0.44, 0.03)),
             physicalGlassMat,
           );
+          doorGlass.userData.skipGtao = true;
           doorGlass.position.set(0.42, 0, 0);
           ovenDoorPivot.add(doorGlass);
 
@@ -2820,6 +2830,7 @@ export class CrumbAndCupRenderer {
             ownGeom(new THREE.BoxGeometry(hw, hh, hd)),
             physicalGlassMat,
           );
+          hood.userData.skipGtao = true;
           hood.position.set(0, 1.05 + hh * 0.5, 0);
           root.add(hood);
 
@@ -2941,8 +2952,11 @@ export class CrumbAndCupRenderer {
         }
 
         case 'picnic_table': {
+          // Grounded soft Contact AO shadow beneath the wooden picnic table!
+          root.add(this.botanicalFactory.createContactShadow(sw * 0.62, sd * 0.56));
+
           const tableTop = new THREE.Mesh(
-            ownGeom(new THREE.BoxGeometry(sw, 0.14, sd * 0.52)),
+            ownGeom(new RoundedBoxGeometry(sw, 0.14, sd * 0.52, 2, 0.022)),
             oakMat,
           );
           tableTop.position.y = 0.88;
@@ -2960,7 +2974,7 @@ export class CrumbAndCupRenderer {
 
           for (const bz of [-sd * 0.42, sd * 0.42]) {
             const bench = new THREE.Mesh(
-              ownGeom(new THREE.BoxGeometry(sw * 0.86, 0.1, 0.42)),
+              ownGeom(new RoundedBoxGeometry(sw * 0.86, 0.1, 0.42, 2, 0.018)),
               darkOakMat,
             );
             bench.position.set(0, 0.48, bz);
@@ -3008,58 +3022,44 @@ export class CrumbAndCupRenderer {
         }
 
         case 'planter': {
+          root.add(this.botanicalFactory.createContactShadow(sw * 0.58, sd * 0.54));
+
           const box = new THREE.Mesh(
-            ownGeom(new THREE.BoxGeometry(sw * 0.94, 0.7, sd * 0.86)),
+            ownGeom(new RoundedBoxGeometry(sw * 0.94, 0.68, sd * 0.86, 2, 0.025)),
             terracottaMat,
           );
-          box.position.y = 0.35;
+          box.position.y = 0.34;
           box.castShadow = true;
           box.receiveShadow = true;
           root.add(box);
 
           const soil = new THREE.Mesh(
-            ownGeom(new THREE.BoxGeometry(sw * 0.82, 0.1, sd * 0.72)),
-            ownMat(new THREE.MeshStandardMaterial({ color: '#5A3E2D', roughness: 0.95 })),
+            ownGeom(new THREE.BoxGeometry(sw * 0.82, 0.08, sd * 0.72)),
+            ownMat(new THREE.MeshStandardMaterial({ color: '#463122', roughness: 0.96 })),
           );
-          soil.position.y = 0.68;
+          soil.position.y = 0.66;
           root.add(soil);
 
-          for (const [fx, fz, r] of [
-            [-0.72, 0, 0.44],
-            [0, -0.08, 0.52],
-            [0.72, 0.05, 0.44],
-          ]) {
-            const bush = new THREE.Mesh(
-              ownGeom(new THREE.IcosahedronGeometry(r, 2)),
-              foliageMat,
-            );
-            bush.position.set(fx, 0.96, fz);
-            bush.castShadow = true;
-            root.add(bush);
+          // Real sculpted Leafy Corner botanical foliage (Monstera, Fern & Pothos) instead of sphere blobs!
+          const planterSpecs: [number, number, 'monstera' | 'fern' | 'pothos', number][] = [
+            [-0.72, 0.02, 'fern', 1.08],
+            [0, -0.04, 'monstera', 1.18],
+            [0.72, 0.04, 'pothos', 1.08],
+          ];
+          for (const [fx, fz, species, sc] of planterSpecs) {
+            const p = this.botanicalFactory.createHouseplant(species, 'terracotta', sc, false);
+            p.position.set(fx, 0.38, fz);
+            root.add(p);
           }
 
-          // Extra blooming garden bushes unlocked by `lush_planters` upgrade!
+          // Extra lush potted Monstera & Snake Plants unlocked by `lush_planters` upgrade!
           extraBotanicalGroup = new THREE.Group();
-          for (const [bx, bz] of [
-            [-1.35, 0.25],
-            [1.35, 0.25],
-          ]) {
-            const miniPot = new THREE.Mesh(
-              ownGeom(new THREE.CylinderGeometry(0.28, 0.22, 0.42, 12)),
-              terracottaMat,
-            );
-            miniPot.position.set(bx, 0.21, bz);
-            miniPot.castShadow = true;
-            extraBotanicalGroup.add(miniPot);
-
-            const miniBush = new THREE.Mesh(
-              ownGeom(new THREE.IcosahedronGeometry(0.36, 1)),
-              foliageMat,
-            );
-            miniBush.position.set(bx, 0.62, bz);
-            miniBush.castShadow = true;
-            extraBotanicalGroup.add(miniBush);
-          }
+          const leftExtra = this.botanicalFactory.createHouseplant('snake_plant', 'cream', 1.05);
+          leftExtra.position.set(-1.38, 0, 0.25);
+          extraBotanicalGroup.add(leftExtra);
+          const rightExtra = this.botanicalFactory.createHouseplant('monstera', 'sage', 1.05);
+          rightExtra.position.set(1.38, 0, 0.25);
+          extraBotanicalGroup.add(rightExtra);
           extraBotanicalGroup.visible = false;
           root.add(extraBotanicalGroup);
 
@@ -3215,6 +3215,7 @@ export class CrumbAndCupRenderer {
         ownGeom(new THREE.PlaneGeometry(sw + 0.55, sd + 0.55)),
         highlightMat,
       );
+      highlightMesh.userData.skipGtao = true;
       highlightMesh.rotation.x = -Math.PI * 0.5;
       highlightMesh.position.y = 0.04;
       highlightMesh.visible = false;
@@ -3502,157 +3503,27 @@ export class CrumbAndCupRenderer {
   }
 
   private buildPlayers(players: readonly [PlayerState, PlayerState]): void {
-    const skinMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: '#F6D3B4', roughness: 0.65 }),
-    );
-    const shirtMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: '#FAF3E8', roughness: 0.78 }),
-    );
-    const cheekMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: '#EC9A96', roughness: 0.7 }),
-    );
-
     for (const player of players) {
-      const root = new THREE.Group();
-      const bodyGroup = new THREE.Group();
+      const human = this.characterFactory.build({
+        shirtColor: '#EAE1D2',
+        pantsColor: player.id === 1 ? '#3C464F' : '#4C433B',
+        hairColor: player.id === 1 ? '#573623' : '#352C26',
+        skinColor: '#E5BC98',
+        apronColor: player.apronColor,
+        hairStyle: player.id === 1 ? 'bun' : 'beanie',
+        beanieColor: player.apronColor,
+        floorRingColor: player.apronColor,
+      });
 
-      const apronMat = this.trackMat(
-        new THREE.MeshStandardMaterial({ color: player.apronColor, roughness: 0.72 }),
-      );
-      const hairMat = this.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: player.id === 1 ? '#5E3A26' : '#3A302A',
-          roughness: 0.82,
-        }),
-      );
-
-      const ring = new THREE.Mesh(
-        this.trackGeom(new THREE.RingGeometry(0.42, 0.54, 24)),
-        this.trackMat(
-          new THREE.MeshBasicMaterial({
-            color: player.apronColor,
-            transparent: true,
-            opacity: 0.68,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          }),
-        ),
-      );
-      ring.rotation.x = -Math.PI * 0.5;
-      ring.position.y = 0.04;
-      root.add(ring);
-
-      const shoeGeom = this.trackGeom(new THREE.SphereGeometry(0.14, 10, 10));
-      for (const sx of [-0.17, 0.17]) {
-        const shoe = new THREE.Mesh(shoeGeom, hairMat);
-        shoe.position.set(sx, 0.12, 0.04);
-        shoe.scale.set(1, 0.7, 1.3);
-        shoe.castShadow = true;
-        bodyGroup.add(shoe);
-      }
-
-      const torso = new THREE.Mesh(
-        this.trackGeom(new THREE.CylinderGeometry(0.28, 0.36, 0.68, 16)),
-        shirtMat,
-      );
-      torso.position.y = 0.52;
-      torso.castShadow = true;
-      torso.receiveShadow = true;
-      bodyGroup.add(torso);
-
-      const apron = new THREE.Mesh(
-        this.trackGeom(
-          new THREE.CylinderGeometry(
-            0.3,
-            0.38,
-            0.52,
-            16,
-            1,
-            false,
-            -Math.PI * 0.55,
-            Math.PI * 1.1,
-          ),
-        ),
-        apronMat,
-      );
-      apron.position.set(0, 0.46, 0.02);
-      apron.castShadow = true;
-      bodyGroup.add(apron);
-
-      const armGeom = this.trackGeom(new THREE.CapsuleGeometry(0.1, 0.24, 6, 10));
-      for (const ax of [-0.36, 0.36]) {
-        const arm = new THREE.Mesh(armGeom, shirtMat);
-        arm.position.set(ax, 0.58, 0.18);
-        arm.rotation.x = -0.35;
-        arm.rotation.z = ax < 0 ? 0.28 : -0.28;
-        arm.castShadow = true;
-        bodyGroup.add(arm);
-      }
-
-      const head = new THREE.Mesh(
-        this.trackGeom(new THREE.SphereGeometry(0.36, 18, 16)),
-        skinMat,
-      );
-      head.position.y = 1.14;
-      head.castShadow = true;
-      bodyGroup.add(head);
-
-      const hair = new THREE.Mesh(
-        this.trackGeom(
-          new THREE.SphereGeometry(0.375, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58),
-        ),
-        hairMat,
-      );
-      hair.position.set(0, 1.18, -0.02);
-      hair.castShadow = true;
-      bodyGroup.add(hair);
-
-      if (player.id === 1) {
-        const bun = new THREE.Mesh(
-          this.trackGeom(new THREE.SphereGeometry(0.16, 12, 12)),
-          hairMat,
-        );
-        bun.position.set(0, 1.54, -0.14);
-        bun.castShadow = true;
-        bodyGroup.add(bun);
-      } else {
-        const beanie = new THREE.Mesh(
-          this.trackGeom(new THREE.TorusGeometry(0.35, 0.08, 8, 18)),
-          apronMat,
-        );
-        beanie.rotation.x = Math.PI * 0.5;
-        beanie.position.set(0, 1.32, 0);
-        bodyGroup.add(beanie);
-      }
-
-      const eyeGeom = this.trackGeom(new THREE.SphereGeometry(0.045, 8, 8));
-      const cheekGeom = this.trackGeom(new THREE.SphereGeometry(0.055, 8, 8));
-      for (const ex of [-0.13, 0.13]) {
-        const eye = new THREE.Mesh(eyeGeom, this.itemMaterials.eye);
-        eye.position.set(ex, 1.16, 0.33);
-        bodyGroup.add(eye);
-
-        const cheek = new THREE.Mesh(cheekGeom, cheekMat);
-        cheek.position.set(ex * 1.45, 1.08, 0.3);
-        cheek.scale.set(1.2, 0.7, 0.5);
-        bodyGroup.add(cheek);
-      }
-
-      // Clearly visible carried cup/pastry right in front of the player's hands!
-      const heldAnchor = new THREE.Group();
-      heldAnchor.position.set(0, 0.72, 0.66);
-      heldAnchor.scale.setScalar(1.12);
-      bodyGroup.add(heldAnchor);
-
-      root.add(bodyGroup);
       const playerLayer = player.id === 1 ? 1 : 2;
-      this.setObjectLayer(root, playerLayer);
-      this.scene.add(root);
+      this.setObjectLayer(human.root, playerLayer);
+      this.scene.add(human.root);
 
       this.playerRigs.push({
-        root,
-        bodyGroup,
-        heldAnchor,
+        root: human.root,
+        bodyGroup: human.bodyGroup,
+        heldAnchor: human.heldAnchor,
+        human,
         currentItemKey: null,
         layer: playerLayer,
       });
@@ -3660,140 +3531,27 @@ export class CrumbAndCupRenderer {
   }
 
   private createCustomerRig(customer: CustomerState): CustomerRig {
-    const root = new THREE.Group();
-    const bodyGroup = new THREE.Group();
-
-    const outfitMat = new THREE.MeshStandardMaterial({
-      color: customer.outfitColor,
-      roughness: 0.75,
+    const hairStyles: HumanBuildOptions['hairStyle'][] = [
+      'bob',
+      'ponytail',
+      'short',
+      'bun',
+      'beanie',
+    ];
+    const pantsPalette = ['#3D4A54', '#4B443E', '#3A4640', '#584E44', '#2F363B'];
+    const human = this.characterFactory.build({
+      shirtColor: customer.outfitColor,
+      pantsColor: pantsPalette[customer.id % pantsPalette.length],
+      hairColor: customer.hairColor,
+      skinColor: customer.skinColor,
+      hairStyle: customer.isVip
+        ? 'bob'
+        : hairStyles[customer.id % hairStyles.length],
+      beanieColor: '#5B7665',
+      hasGlasses: customer.isVip || customer.id % 3 === 1,
+      isVip: customer.isVip,
+      floorRingColor: customer.isVip ? '#D6A447' : undefined,
     });
-    const hairMat = new THREE.MeshStandardMaterial({
-      color: customer.hairColor,
-      roughness: 0.84,
-    });
-    const skinMat = new THREE.MeshStandardMaterial({
-      color: customer.skinColor,
-      roughness: 0.65,
-    });
-
-    for (const sx of [-0.15, 0.15]) {
-      const shoe = new THREE.Mesh(this.customerGeoms.shoe, hairMat);
-      shoe.position.set(sx, 0.11, 0.03);
-      shoe.scale.set(1, 0.7, 1.25);
-      shoe.castShadow = true;
-      bodyGroup.add(shoe);
-    }
-
-    const torso = new THREE.Mesh(this.customerGeoms.torso, outfitMat);
-    torso.position.y = 0.5;
-    torso.castShadow = true;
-    torso.receiveShadow = true;
-    bodyGroup.add(torso);
-
-    for (const ax of [-0.34, 0.34]) {
-      const arm = new THREE.Mesh(this.customerGeoms.arm, outfitMat);
-      arm.position.set(ax, 0.56, 0.16);
-      arm.rotation.x = -0.3;
-      arm.rotation.z = ax < 0 ? 0.28 : -0.28;
-      arm.castShadow = true;
-      bodyGroup.add(arm);
-    }
-
-    const head = new THREE.Mesh(this.customerGeoms.head, skinMat);
-    head.position.y = 1.09;
-    head.scale.set(0.95, 1.05, 0.98);
-    head.castShadow = true;
-    bodyGroup.add(head);
-
-    const neck = new THREE.Mesh(this.customerGeoms.neck, skinMat);
-    neck.position.set(0, 0.82, 0);
-    bodyGroup.add(neck);
-
-    const shirtCollar = new THREE.Mesh(this.customerGeoms.collar, this.itemMaterials.shirtCream);
-    shirtCollar.rotation.x = Math.PI * 0.5;
-    shirtCollar.position.set(0, 0.78, 0.01);
-    bodyGroup.add(shirtCollar);
-
-    const hair = new THREE.Mesh(this.customerGeoms.hair, hairMat);
-    hair.position.set(0, 1.14, -0.02);
-    hair.castShadow = true;
-    bodyGroup.add(hair);
-
-    const nose = new THREE.Mesh(this.customerGeoms.nose, skinMat);
-    nose.position.set(0, 1.07, 0.33);
-    nose.scale.set(0.85, 1.0, 1.2);
-    bodyGroup.add(nose);
-
-    for (const ex of [-0.115, 0.115]) {
-      const eye = new THREE.Mesh(this.customerGeoms.eye, this.itemMaterials.eye);
-      eye.position.set(ex, 1.11, 0.31);
-      bodyGroup.add(eye);
-
-      // Specular white eye catchlight makes characters immediately feel alive!
-      const glint = new THREE.Mesh(this.customerGeoms.eyeGlint, this.itemMaterials.ceramic);
-      glint.position.set(ex + 0.014, 1.124, 0.344);
-      bodyGroup.add(glint);
-
-      const brow = new THREE.Mesh(this.customerGeoms.brow, hairMat);
-      brow.position.set(ex, 1.18, 0.31);
-      brow.rotation.z = ex < 0 ? 0.08 : -0.08;
-      bodyGroup.add(brow);
-
-      const cheek = new THREE.Mesh(this.customerGeoms.cheek, this.itemMaterials.cheek);
-      cheek.position.set(ex * 1.48, 1.03, 0.28);
-      cheek.scale.set(1.15, 0.68, 0.5);
-      bodyGroup.add(cheek);
-    }
-
-    const smile = new THREE.Mesh(this.customerGeoms.smile, this.itemMaterials.eye);
-    smile.position.set(0, 1.02, 0.315);
-    smile.rotation.z = Math.PI;
-    bodyGroup.add(smile);
-
-    if (customer.isVip) {
-      // Distinguished VIP Coffee Critic: burgundy beret + golden scarf + soft golden floor ring
-      const beret = new THREE.Mesh(
-        this.customerGeoms.vipBeret,
-        this.itemMaterials.vipBeret,
-      );
-      beret.position.set(0.05, 1.44, -0.02);
-      beret.rotation.z = -0.18;
-      beret.castShadow = true;
-      bodyGroup.add(beret);
-
-      const stem = new THREE.Mesh(
-        this.customerGeoms.vipStem,
-        this.itemMaterials.vipBeret,
-      );
-      stem.position.set(0.08, 1.54, -0.02);
-      bodyGroup.add(stem);
-
-      const collar = new THREE.Mesh(
-        this.customerGeoms.vipCollar,
-        this.itemMaterials.vipGold,
-      );
-      collar.rotation.x = Math.PI * 0.5;
-      collar.position.set(0, 0.83, 0.02);
-      bodyGroup.add(collar);
-
-      const vipRing = new THREE.Mesh(
-        this.customerGeoms.vipFloorRing,
-        this.warmAuraMat,
-      );
-      vipRing.rotation.x = -Math.PI * 0.5;
-      vipRing.position.y = 0.04;
-      root.add(vipRing);
-    }
-
-    // Customers physically carry their served coffee/pastry/loaf in their hands!
-    const heldAnchor = new THREE.Group();
-    heldAnchor.position.set(0, 0.68, 0.6);
-    heldAnchor.scale.setScalar(1.08);
-    bodyGroup.add(heldAnchor);
-
-    // Customers stand slightly taller so their smiling faces make clear eye contact above the Serving Counter in First-Person POV!
-    bodyGroup.scale.set(1.04, 1.24, 1.04);
-    root.add(bodyGroup);
 
     const bubbleMat = new THREE.SpriteMaterial({
       map: this.orderBubbleTextures[customer.order],
@@ -3801,22 +3559,23 @@ export class CrumbAndCupRenderer {
       depthTest: false,
     });
     const bubbleSprite = new THREE.Sprite(bubbleMat);
-    bubbleSprite.position.set(0, 2.38, 0);
-    bubbleSprite.scale.set(1.65, 1.45, 1);
+    bubbleSprite.position.set(0, 2.08, 0);
+    bubbleSprite.scale.set(1.12, 0.9, 1);
     bubbleSprite.visible = false;
-    root.add(bubbleSprite);
+    human.root.add(bubbleSprite);
 
-    this.scene.add(root);
+    this.scene.add(human.root);
 
     return {
-      root,
-      bodyGroup,
-      heldAnchor,
+      root: human.root,
+      bodyGroup: human.bodyGroup,
+      heldAnchor: human.heldAnchor,
+      human,
       bubbleSprite,
       bubbleMat,
       currentBubbleKey: customer.order,
       currentItemKey: null,
-      ownedMaterials: [outfitMat, hairMat, skinMat, bubbleMat],
+      ownedMaterials: [...human.ownedMaterials, bubbleMat],
     };
   }
 
@@ -3832,117 +3591,32 @@ export class CrumbAndCupRenderer {
   }
 
   private createCompanionRig(comp: PartyCompanion): CompanionRig {
-    const root = new THREE.Group();
-    const bodyGroup = new THREE.Group();
-
-    const outfitMat = new THREE.MeshStandardMaterial({
-      color: comp.outfitColor,
-      roughness: 0.75,
+    const hairStyles: HumanBuildOptions['hairStyle'][] = [
+      'ponytail',
+      'short',
+      'bob',
+      'bun',
+    ];
+    const pantsPalette = ['#43515B', '#524942', '#3F4B44', '#5A5046'];
+    const human = this.characterFactory.build({
+      shirtColor: comp.outfitColor,
+      pantsColor: pantsPalette[comp.id % pantsPalette.length],
+      hairColor: comp.hairColor,
+      skinColor: comp.skinColor,
+      hairStyle: hairStyles[comp.id % hairStyles.length],
+      hasGlasses: !comp.isChild && comp.id % 4 === 0,
+      isChild: comp.isChild,
     });
-    const hairMat = new THREE.MeshStandardMaterial({
-      color: comp.hairColor,
-      roughness: 0.84,
-    });
-    const skinMat = new THREE.MeshStandardMaterial({
-      color: comp.skinColor,
-      roughness: 0.65,
-    });
 
-    for (const sx of [-0.15, 0.15]) {
-      const shoe = new THREE.Mesh(this.customerGeoms.shoe, hairMat);
-      shoe.position.set(sx, 0.11, 0.03);
-      shoe.scale.set(1, 0.7, 1.25);
-      shoe.castShadow = true;
-      bodyGroup.add(shoe);
-    }
-
-    const torso = new THREE.Mesh(this.customerGeoms.torso, outfitMat);
-    torso.position.y = 0.5;
-    torso.castShadow = true;
-    torso.receiveShadow = true;
-    bodyGroup.add(torso);
-
-    for (const ax of [-0.34, 0.34]) {
-      const arm = new THREE.Mesh(this.customerGeoms.arm, outfitMat);
-      arm.position.set(ax, 0.56, 0.16);
-      arm.rotation.x = -0.3;
-      arm.rotation.z = ax < 0 ? 0.28 : -0.28;
-      arm.castShadow = true;
-      bodyGroup.add(arm);
-    }
-
-    const head = new THREE.Mesh(this.customerGeoms.head, skinMat);
-    head.position.y = 1.09;
-    head.scale.set(0.95, 1.05, 0.98);
-    head.castShadow = true;
-    bodyGroup.add(head);
-
-    const neck = new THREE.Mesh(this.customerGeoms.neck, skinMat);
-    neck.position.set(0, 0.82, 0);
-    bodyGroup.add(neck);
-
-    const shirtCollar = new THREE.Mesh(this.customerGeoms.collar, this.itemMaterials.shirtCream);
-    shirtCollar.rotation.x = Math.PI * 0.5;
-    shirtCollar.position.set(0, 0.78, 0.01);
-    bodyGroup.add(shirtCollar);
-
-    const hair = new THREE.Mesh(this.customerGeoms.hair, hairMat);
-    hair.position.set(0, 1.14, -0.02);
-    hair.castShadow = true;
-    bodyGroup.add(hair);
-
-    const nose = new THREE.Mesh(this.customerGeoms.nose, skinMat);
-    nose.position.set(0, 1.07, 0.33);
-    nose.scale.set(0.85, 1.0, 1.2);
-    bodyGroup.add(nose);
-
-    for (const ex of [-0.115, 0.115]) {
-      const eye = new THREE.Mesh(this.customerGeoms.eye, this.itemMaterials.eye);
-      eye.position.set(ex, 1.11, 0.31);
-      bodyGroup.add(eye);
-
-      // Specular white eye catchlight makes characters immediately feel alive!
-      const glint = new THREE.Mesh(this.customerGeoms.eyeGlint, this.itemMaterials.ceramic);
-      glint.position.set(ex + 0.014, 1.124, 0.344);
-      bodyGroup.add(glint);
-
-      const brow = new THREE.Mesh(this.customerGeoms.brow, hairMat);
-      brow.position.set(ex, 1.18, 0.31);
-      brow.rotation.z = ex < 0 ? 0.08 : -0.08;
-      bodyGroup.add(brow);
-
-      const cheek = new THREE.Mesh(this.customerGeoms.cheek, this.itemMaterials.cheek);
-      cheek.position.set(ex * 1.48, 1.03, 0.28);
-      cheek.scale.set(1.15, 0.68, 0.5);
-      bodyGroup.add(cheek);
-    }
-
-    const smile = new THREE.Mesh(this.customerGeoms.smile, this.itemMaterials.eye);
-    smile.position.set(0, 1.02, 0.315);
-    smile.rotation.z = Math.PI;
-    bodyGroup.add(smile);
-
-    const heldAnchor = new THREE.Group();
-    heldAnchor.position.set(0, 0.68, 0.6);
-    heldAnchor.scale.setScalar(1.06);
-    bodyGroup.add(heldAnchor);
-
-    if (comp.isChild) {
-      // Adorable shorter child silhouette for family parties!
-      bodyGroup.scale.set(0.76, 0.72, 0.76);
-    } else {
-      bodyGroup.scale.set(1.04, 1.24, 1.04);
-    }
-
-    root.add(bodyGroup);
-    this.scene.add(root);
+    this.scene.add(human.root);
 
     return {
-      root,
-      bodyGroup,
-      heldAnchor,
+      root: human.root,
+      bodyGroup: human.bodyGroup,
+      heldAnchor: human.heldAnchor,
+      human,
       currentItemKey: null,
-      ownedMaterials: [outfitMat, hairMat, skinMat],
+      ownedMaterials: human.ownedMaterials,
     };
   }
 
@@ -3958,78 +3632,25 @@ export class CrumbAndCupRenderer {
   }
 
   private createBusboyRig(): CompanionRig {
-    const root = new THREE.Group();
-    const bodyGroup = new THREE.Group();
+    const human = this.characterFactory.build({
+      shirtColor: '#EDE4D6',
+      pantsColor: '#3C4440',
+      hairColor: '#4A3425',
+      skinColor: '#E5BC98',
+      apronColor: '#C9984D',
+      hairStyle: 'beanie',
+      beanieColor: '#3F6350',
+    });
 
-    const shirtMat = new THREE.MeshStandardMaterial({ color: '#FAF3E8', roughness: 0.78 });
-    const apronMat = new THREE.MeshStandardMaterial({ color: '#D9A75A', roughness: 0.72 });
-    const capMat = new THREE.MeshStandardMaterial({ color: '#4A755E', roughness: 0.76 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: '#F3CCA8', roughness: 0.65 });
-    const shoeMat = new THREE.MeshStandardMaterial({ color: '#4E3728', roughness: 0.85 });
-
-    for (const sx of [-0.15, 0.15]) {
-      const shoe = new THREE.Mesh(this.customerGeoms.shoe, shoeMat);
-      shoe.position.set(sx, 0.11, 0.03);
-      shoe.scale.set(1, 0.7, 1.25);
-      shoe.castShadow = true;
-      bodyGroup.add(shoe);
-    }
-
-    const torso = new THREE.Mesh(this.customerGeoms.torso, apronMat);
-    torso.position.y = 0.5;
-    torso.castShadow = true;
-    bodyGroup.add(torso);
-
-    for (const ax of [-0.34, 0.34]) {
-      const arm = new THREE.Mesh(this.customerGeoms.arm, shirtMat);
-      arm.position.set(ax, 0.56, 0.16);
-      arm.rotation.x = -0.32;
-      arm.rotation.z = ax < 0 ? 0.28 : -0.28;
-      arm.castShadow = true;
-      bodyGroup.add(arm);
-    }
-
-    const head = new THREE.Mesh(this.customerGeoms.head, skinMat);
-    head.position.y = 1.09;
-    head.castShadow = true;
-    bodyGroup.add(head);
-
-    const cap = new THREE.Mesh(this.customerGeoms.hair, capMat);
-    cap.position.set(0, 1.18, 0.02);
-    cap.scale.set(1.04, 0.72, 1.08);
-    cap.castShadow = true;
-    bodyGroup.add(cap);
-
-    for (const ex of [-0.12, 0.12]) {
-      const eye = new THREE.Mesh(this.customerGeoms.eye, this.itemMaterials.eye);
-      eye.position.set(ex, 1.11, 0.31);
-      bodyGroup.add(eye);
-
-      const cheek = new THREE.Mesh(this.customerGeoms.cheek, this.itemMaterials.cheek);
-      cheek.position.set(ex * 1.48, 1.03, 0.28);
-      cheek.scale.set(1.15, 0.68, 0.5);
-      bodyGroup.add(cheek);
-    }
-
-    const smile = new THREE.Mesh(this.customerGeoms.smile, this.itemMaterials.eye);
-    smile.position.set(0, 1.02, 0.315);
-    smile.rotation.z = Math.PI;
-    bodyGroup.add(smile);
-
-    const heldAnchor = new THREE.Group();
-    heldAnchor.position.set(0, 0.68, 0.62);
-    heldAnchor.scale.setScalar(1.08);
-    bodyGroup.add(heldAnchor);
-
-    root.add(bodyGroup);
-    this.scene.add(root);
+    this.scene.add(human.root);
 
     return {
-      root,
-      bodyGroup,
-      heldAnchor,
+      root: human.root,
+      bodyGroup: human.bodyGroup,
+      heldAnchor: human.heldAnchor,
+      human,
       currentItemKey: null,
-      ownedMaterials: [shirtMat, apronMat, capMat, skinMat, shoeMat],
+      ownedMaterials: human.ownedMaterials,
     };
   }
 
@@ -4343,6 +3964,7 @@ export class CrumbAndCupRenderer {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
+    this.composer.setSize(width, height);
   }
 
   render(state: GameState): void {
@@ -4605,9 +4227,14 @@ export class CrumbAndCupRenderer {
       rig.root.position.set(toX(player.x), onDeck ? 0.22 : 0, toZ(player.y));
       rig.bodyGroup.rotation.y = Math.atan2(player.facingX, player.facingY);
 
-      const bob = player.moving ? Math.abs(Math.sin(player.walkCycle)) * 0.14 : 0;
-      const bounce = player.interactBounce * 0.12;
+      const bob = player.moving ? Math.abs(Math.sin(player.walkCycle)) * 0.065 : 0;
+      const bounce = player.interactBounce * 0.08;
       rig.bodyGroup.position.y = bob + bounce;
+      this.characterFactory.animatePose(rig.human, {
+        walkCycle: player.walkCycle,
+        isMoving: player.moving,
+        isCarrying: Boolean(player.heldItem),
+      });
 
       this.syncItemMesh(rig, player.heldItem);
     }
@@ -4633,13 +4260,20 @@ export class CrumbAndCupRenderer {
       const happyHop = nodTimer > 0 ? Math.abs(Math.sin(nodTimer * Math.PI * 2.4)) * 0.16 : 0;
       const happyNod = nodTimer > 0 ? Math.sin(nodTimer * Math.PI * 4) * 0.14 : 0;
 
-      // Seated guests sit right on the wooden picnic bench height (0.36m) with a cozy sipping sway!
-      rig.root.position.set(toX(customer.x), isSeated ? 0.24 : 0, toZ(customer.y));
+      // Seated guests keep root grounded at y = 0 (no floating shadow!) and sit flush on 0.53m wooden bench!
+      rig.root.position.set(toX(customer.x), 0, toZ(customer.y));
       rig.bodyGroup.rotation.y = Math.atan2(customer.facingX, customer.facingY);
       rig.bodyGroup.rotation.x = happyNod;
-      rig.bodyGroup.rotation.z = isSeated ? Math.sin(t * 1.8 + customer.id) * 0.04 : 0;
+      rig.bodyGroup.rotation.z = isSeated ? Math.sin(t * 1.6 + customer.id) * 0.025 : 0;
       rig.bodyGroup.position.y =
-        (isWalking ? Math.abs(Math.sin(customer.walkCycle)) * 0.13 : 0) + happyHop;
+        (isSeated ? -0.06 : isWalking ? Math.abs(Math.sin(customer.walkCycle)) * 0.06 : 0) +
+        happyHop;
+      this.characterFactory.animatePose(rig.human, {
+        walkCycle: customer.walkCycle,
+        isMoving: isWalking,
+        isSeated,
+        isCarrying: Boolean(customer.carriedItem),
+      });
 
       this.syncItemMesh(rig, customer.carriedItem);
 
@@ -4696,18 +4330,24 @@ export class CrumbAndCupRenderer {
 
         const compSeated = isSeated && comp.path.length === 0;
         const compMoving = !compSeated && (isWalking || comp.path.length > 0);
-        cRig.root.position.set(
-          toX(comp.x),
-          compSeated ? (comp.isChild ? 0.34 : 0.24) : 0,
-          toZ(comp.y),
-        );
+        cRig.root.position.set(toX(comp.x), 0, toZ(comp.y));
         cRig.bodyGroup.rotation.y = Math.atan2(comp.facingX, comp.facingY);
         cRig.bodyGroup.rotation.z = compSeated
-          ? Math.sin(t * 2.1 + comp.id) * 0.045
+          ? Math.sin(t * 1.9 + comp.id) * 0.028
           : 0;
-        cRig.bodyGroup.position.y = compMoving
-          ? Math.abs(Math.sin(comp.walkCycle)) * (comp.isChild ? 0.15 : 0.13)
-          : 0;
+        cRig.bodyGroup.position.y = compSeated
+          ? comp.isChild
+            ? 0.13
+            : -0.06
+          : compMoving
+            ? Math.abs(Math.sin(comp.walkCycle)) * 0.06
+            : 0;
+        this.characterFactory.animatePose(cRig.human, {
+          walkCycle: comp.walkCycle,
+          isMoving: compMoving,
+          isSeated: compSeated,
+          isCarrying: Boolean(comp.carriedItem),
+        });
 
         this.syncItemMesh(cRig, comp.carriedItem);
       }
@@ -4770,10 +4410,15 @@ export class CrumbAndCupRenderer {
       this.busboyRig.root.position.set(toX(b.x), onDeck ? 0.22 : 0, toZ(b.y));
       this.busboyRig.bodyGroup.rotation.y = Math.atan2(b.facingX, b.facingY);
       this.busboyRig.bodyGroup.position.y = isMoving
-        ? Math.abs(Math.sin(b.walkCycle)) * 0.13
+        ? Math.abs(Math.sin(b.walkCycle)) * 0.06
         : b.phase === 'washing'
-          ? Math.abs(Math.sin(t * 9)) * 0.07
+          ? Math.abs(Math.sin(t * 9)) * 0.04
           : 0;
+      this.characterFactory.animatePose(this.busboyRig.human, {
+        walkCycle: b.walkCycle,
+        isMoving,
+        isCarrying: Boolean(b.heldItem),
+      });
       this.syncItemMesh(this.busboyRig, b.heldItem);
     } else if (this.busboyRig) {
       this.removeBusboyRig();
@@ -4942,9 +4587,9 @@ export class CrumbAndCupRenderer {
 
         const eyeX = toX(player.x);
         const eyeZ = toZ(player.y);
-        // Gentle calm eye height (zero nauseating head-bob; clear eye-contact sightline over the wooden counter!)
+        // Natural human eye height (1.67m on deck -> clear eye-to-eye contact with standing customers across counter!)
         const breath = Math.sin(t * 2.1 + i * 1.4) * 0.012;
-        const eyeY = (onDeck ? 0.22 : 0) + 1.56 + breath;
+        const eyeY = (onDeck ? 0.22 : 0) + 1.45 + breath;
 
         const cosPitch = Math.cos(player.pitch);
         const dirX = Math.sin(player.yaw) * cosPitch;
@@ -5026,7 +4671,8 @@ export class CrumbAndCupRenderer {
       this.renderer.autoClear = true;
       this.renderer.shadowMap.autoUpdate = true;
       this.renderer.setViewport(0, 0, this.viewWidth, this.viewHeight);
-      this.renderer.render(this.scene, this.camera);
+      // Leafy Corner Post-Processing (GTAO Contact Ambient Occlusion + subtle UnrealBloom + ACESFilmic Output!)
+      this.composer.render();
     }
   }
 
@@ -5039,6 +4685,7 @@ export class CrumbAndCupRenderer {
     }
     for (const rig of this.playerRigs) {
       this.syncItemMesh(rig, null);
+      for (const m of rig.human.ownedMaterials) m.dispose();
     }
     for (const id of [...this.customerRigs.keys()]) {
       this.removeCustomerRig(id);
@@ -5058,6 +4705,13 @@ export class CrumbAndCupRenderer {
     }
     this.assets.dispose();
     this.itemFactory.dispose();
+    this.botanicalFactory.dispose();
+    this.characterFactory.dispose();
+    this.gtaoPass.dispose();
+    this.bloomPass.dispose();
+    this.outputPass.dispose();
+    this.composer.dispose();
+    this.composerTarget.dispose();
     this.envRenderTarget.dispose();
     for (const tex of this.textures) tex.dispose();
     for (const mat of this.materials) mat.dispose();

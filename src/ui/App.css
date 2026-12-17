@@ -3,7 +3,21 @@
   width: 100vw;
   height: 100vh;
   overflow: hidden;
-  background: #cfe2c9;
+  background: #3d4f43;
+}
+
+/* Subtle atmospheric cozy vignette framing the botanical garden like Leafy Corner */
+.app-shell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(24, 34, 28, 0) 62%,
+    rgba(18, 28, 22, 0.34) 100%
+  );
+  z-index: 8;
 }
 
 .game-canvas {
@@ -38,13 +52,13 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgba(255, 251, 242, 0.9);
-  backdrop-filter: blur(8px);
-  color: #3b2a22;
-  border: 1.5px solid rgba(59, 42, 34, 0.24);
-  box-shadow: 0 4px 12px rgba(42, 31, 24, 0.12);
+  padding: 5px 11px;
+  border-radius: 12px;
+  background: rgba(29, 43, 37, 0.78);
+  backdrop-filter: blur(10px);
+  color: #f3ecdf;
+  border: 1px solid rgba(226, 238, 222, 0.22);
+  box-shadow: 0 6px 18px rgba(14, 22, 18, 0.28);
   font-size: 12px;
   font-weight: 700;
   white-space: nowrap;
@@ -54,49 +68,49 @@
   font-family: 'Fredoka', 'Nunito', sans-serif;
   font-size: 13.5px;
   letter-spacing: 0.2px;
-  background: rgba(250, 243, 232, 0.94);
+  background: rgba(34, 52, 43, 0.84);
 }
 
 .brand-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #d97b59;
+  background: #8ec08c;
 }
 
 .status-badge {
   padding: 1.5px 7px;
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.45px;
 }
 
 .status-badge.open {
-  background: #d7e8d2;
-  color: #2f5741;
+  background: rgba(132, 188, 134, 0.25);
+  color: #bde6bc;
 }
 
 .status-badge.closed {
-  background: #f4d6ca;
-  color: #8b3b24;
+  background: rgba(217, 123, 89, 0.28);
+  color: #f6c2b0;
 }
 
 .status-badge.sunset {
-  background: #fae2be;
-  color: #8a4b1f;
+  background: rgba(235, 174, 92, 0.28);
+  color: #f9d89c;
 }
 
 .status-badge.rush {
-  background: #f9d8c4;
-  color: #9e3d1e;
+  background: rgba(217, 123, 89, 0.34);
+  color: #ffd0bc;
 }
 
 .tray-low-pill {
-  background: rgba(254, 238, 224, 0.96);
-  border-color: #d97b59;
-  color: #9e3d1e;
+  background: rgba(94, 48, 36, 0.84);
+  border-color: rgba(235, 152, 118, 0.45);
+  color: #ffdfd2;
 }
 
 .medal-summary-bar {
@@ -118,13 +132,13 @@
   justify-content: center;
   gap: 5px;
   padding: 5px 11px;
-  border-radius: 999px;
-  background: rgba(255, 251, 242, 0.9);
-  backdrop-filter: blur(8px);
-  color: #3b2a22;
-  border: 1.5px solid rgba(59, 42, 34, 0.24);
-  box-shadow: 0 5px 14px rgba(42, 31, 24, 0.12);
-  font-size: 12.5px;
+  border-radius: 11px;
+  background: rgba(29, 43, 37, 0.78);
+  backdrop-filter: blur(10px);
+  color: #f3ecdf;
+  border: 1px solid rgba(226, 238, 222, 0.22);
+  box-shadow: 0 6px 16px rgba(14, 22, 18, 0.28);
+  font-size: 12px;
   font-weight: 700;
   transition: transform 0.12s ease, background-color 0.15s ease;
 }
@@ -137,19 +151,19 @@
 }
 
 .hud-btn.primary {
-  background: #d97b59;
-  border-color: #b85e3e;
+  background: #5b8767;
+  border-color: rgba(196, 228, 198, 0.45);
   color: #fffbf2;
   padding: 9px 20px;
   font-size: 14px;
 }
 
 .hud-btn.primary:hover {
-  background: #c86c4b;
+  background: #4e7859;
 }
 
 .hud-btn:hover {
-  background: #fffbf2;
+  background: rgba(42, 62, 52, 0.9);
   transform: translateY(-1px);
 }
 
@@ -179,14 +193,14 @@
 }
 
 .toast-pill {
-  padding: 5px 15px;
+  padding: 6px 16px;
   border-radius: 999px;
-  background: rgba(255, 251, 242, 0.88);
-  backdrop-filter: blur(8px);
-  border: 1.5px solid rgba(59, 42, 34, 0.2);
-  box-shadow: 0 6px 16px rgba(42, 31, 24, 0.12);
-  color: #3b2a22;
-  font-size: 12.5px;
+  background: rgba(29, 43, 37, 0.84);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(214, 232, 212, 0.25);
+  box-shadow: 0 8px 20px rgba(14, 22, 18, 0.28);
+  color: #f3ecdf;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -432,16 +446,22 @@
 }
 
 .hud-btn.danger {
-  border-color: rgba(166, 82, 57, 0.45);
-  color: #9e4128;
+  background: rgba(116, 48, 36, 0.86);
+  border-color: rgba(242, 168, 146, 0.48);
+  color: #ffe0d4;
+}
+
+.hud-btn.danger:hover {
+  background: rgba(138, 56, 42, 0.94);
 }
 
 .special-pill {
-  background: rgba(254, 245, 224, 0.94);
-  border-color: rgba(217, 123, 89, 0.42);
+  background: rgba(45, 58, 42, 0.82);
+  border-color: rgba(235, 198, 122, 0.36);
+  color: #f9e6be;
 }
 
-/* Bottom-Corner Docked Contextual Action Prompts (P1 bottom-left, P2 bottom-right — never hides characters!) */
+/* Bottom-Corner Docked Contextual Action Prompts — Leafy Corner serene dark botanical glass */
 .prompt-dock-layer {
   position: absolute;
   inset: 0;
@@ -452,28 +472,28 @@
 .station-prompt-dock {
   position: absolute;
   bottom: 14px;
-  min-width: 174px;
-  max-width: 244px;
-  padding: 7px 10px 8px;
-  border-radius: 14px;
-  background: rgba(255, 251, 242, 0.94);
-  backdrop-filter: blur(8px);
-  border: 2px solid #3b2a22;
-  box-shadow: 0 8px 22px rgba(34, 22, 14, 0.2);
-  color: #3b2a22;
+  min-width: 170px;
+  max-width: 240px;
+  padding: 7px 11px 8px;
+  border-radius: 13px;
+  background: rgba(27, 40, 34, 0.84);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(220, 235, 218, 0.24);
+  box-shadow: 0 10px 26px rgba(12, 20, 16, 0.34);
+  color: #f3ecdf;
 }
 
 .station-prompt-dock.p1 {
   left: 14px;
-  border-color: #d97b59;
+  border-color: rgba(224, 154, 122, 0.5);
 }
 
 .station-prompt-dock.p2 {
   right: 14px;
-  border-color: #5e8c7a;
+  border-color: rgba(142, 196, 164, 0.5);
 }
 
-/* Razor-Sharp Projected Customer Order Bubbles above the Serving Counter */
+/* Leafy Corner Translucent Botanical Order Bubbles (no harsh black comic borders!) */
 .order-bubble-layer {
   position: absolute;
   inset: 0;
@@ -485,12 +505,13 @@
 .customer-order-bubble {
   position: absolute;
   transform: translate(-50%, 0);
-  background: rgba(255, 251, 242, 0.96);
-  border: 2px solid #3b2a22;
-  border-radius: 12px;
-  padding: 4px 6px 5px;
-  box-shadow: 0 6px 16px rgba(34, 22, 14, 0.22);
-  color: #3b2a22;
+  background: rgba(29, 43, 37, 0.84);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(224, 238, 220, 0.26);
+  border-radius: 11px;
+  padding: 4px 7px 5px;
+  box-shadow: 0 8px 20px rgba(12, 20, 16, 0.32);
+  color: #f3ecdf;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -498,41 +519,44 @@
 }
 
 .customer-order-bubble.party-couple {
-  border-color: #c86d78;
+  border-color: rgba(228, 164, 174, 0.48);
 }
 
 .customer-order-bubble.party-family {
-  border-color: #4f846e;
+  border-color: rgba(146, 204, 168, 0.48);
 }
 
 .customer-order-bubble.vip-critic {
-  border-color: #c88d24;
-  background: rgba(255, 249, 232, 0.98);
-  box-shadow: 0 8px 20px rgba(176, 118, 22, 0.28);
+  border-color: rgba(232, 192, 108, 0.65);
+  background: rgba(44, 38, 28, 0.88);
+  box-shadow: 0 8px 22px rgba(24, 18, 10, 0.38);
 }
 
 .bubble-party-tag {
   font-family: 'Fredoka', 'Nunito', sans-serif;
   font-size: 9.5px;
-  font-weight: 800;
-  padding: 1px 6px;
+  font-weight: 700;
+  padding: 1px 7px;
   border-radius: 999px;
-  background: #d97b59;
-  color: #fffbf2;
+  background: rgba(217, 123, 89, 0.32);
+  color: #fce2d4;
   white-space: nowrap;
-  line-height: 1.2;
+  line-height: 1.25;
 }
 
 .bubble-party-tag.party-couple {
-  background: #c86d78;
+  background: rgba(208, 120, 134, 0.34);
+  color: #fde0e5;
 }
 
 .bubble-party-tag.party-family {
-  background: #4f846e;
+  background: rgba(108, 168, 132, 0.34);
+  color: #daf5e3;
 }
 
 .bubble-party-tag.vip-critic {
-  background: linear-gradient(135deg, #b8741e, #8a2b3b);
+  background: rgba(214, 162, 68, 0.36);
+  color: #fce5b0;
 }
 
 .bubble-items-list {
@@ -549,12 +573,13 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 2px 5px;
+  padding: 2px 6px;
   border-radius: 7px;
-  background: #faf3e8;
-  border: 1px solid rgba(59, 42, 34, 0.14);
-  font-size: 11px;
-  font-weight: 800;
+  background: rgba(255, 251, 242, 0.1);
+  border: 1px solid rgba(255, 251, 242, 0.12);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #f3ecdf;
   white-space: nowrap;
   line-height: 1.15;
 }
@@ -562,11 +587,11 @@
 .bubble-item-row.done {
   opacity: 0.45;
   text-decoration: line-through;
-  background: #e6f2e4;
+  background: rgba(120, 186, 134, 0.2);
 }
 
 .bubble-item-icon {
-  font-size: 13px;
+  font-size: 12.5px;
   line-height: 1;
 }
 
@@ -575,20 +600,19 @@
 }
 
 .bubble-check {
-  color: #2f7a4c;
+  color: #98e0a8;
   font-weight: 900;
 }
 
 .bubble-pointer {
   position: absolute;
-  top: -6px;
+  top: -5px;
   left: 50%;
-  width: 9px;
-  height: 9px;
-  background: #fffbf2;
-  border-left: 2px solid #3b2a22;
-  border-top: 2px solid #3b2a22;
-  border-color: inherit;
+  width: 8px;
+  height: 8px;
+  background: rgba(29, 43, 37, 0.9);
+  border-left: 1px solid rgba(224, 238, 220, 0.26);
+  border-top: 1px solid rgba(224, 238, 220, 0.26);
   transform: translateX(-50%) rotate(45deg);
 }
 
@@ -650,7 +674,7 @@
 }
 
 .prompt-action-row.serve {
-  color: #a94c2c;
+  color: #f6c48a;
 }
 
 .prompt-keycap {
@@ -659,26 +683,25 @@
   justify-content: center;
   min-width: 20px;
   height: 18px;
-  padding: 0 4px;
+  padding: 0 5px;
   border-radius: 5px;
   font-family: 'Nunito', sans-serif;
   font-size: 10px;
   font-weight: 800;
-  background: #faf3e8;
-  border: 1.5px solid #3b2a22;
-  box-shadow: 0 1.5px 0 rgba(59, 42, 34, 0.25);
-  color: #3b2a22;
+  background: rgba(244, 238, 226, 0.16);
+  border: 1px solid rgba(244, 238, 226, 0.35);
+  color: #f7f1e6;
   flex-shrink: 0;
 }
 
 .prompt-keycap.p1 {
-  border-color: #b85e3e;
-  background: #fdf0e9;
+  border-color: rgba(235, 162, 128, 0.65);
+  background: rgba(217, 123, 89, 0.28);
 }
 
 .prompt-keycap.p2 {
-  border-color: #446b5c;
-  background: #eaf4f0;
+  border-color: rgba(146, 206, 174, 0.65);
+  background: rgba(94, 140, 122, 0.28);
 }
 
 .tag-swatch {
@@ -739,70 +762,71 @@
 }
 
 .ticket-rail-badge {
-  padding: 5px 9px;
+  padding: 4px 9px;
   border-radius: 10px;
-  background: rgba(59, 42, 34, 0.9);
-  color: #fffbf2;
+  background: rgba(29, 43, 37, 0.82);
+  border: 1px solid rgba(226, 238, 222, 0.22);
+  color: #f3ecdf;
   font-family: 'Fredoka', 'Nunito', sans-serif;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.2px;
   white-space: nowrap;
-  box-shadow: 0 5px 14px rgba(34, 22, 14, 0.2);
+  box-shadow: 0 5px 14px rgba(14, 22, 18, 0.25);
 }
 
 .ticket-empty-pill {
-  padding: 5px 11px;
+  padding: 4px 11px;
   border-radius: 10px;
-  background: rgba(255, 251, 242, 0.88);
-  border: 1.5px solid rgba(59, 42, 34, 0.22);
-  color: #5b473d;
-  font-size: 11.5px;
-  font-weight: 700;
+  background: rgba(29, 43, 37, 0.72);
+  border: 1px solid rgba(226, 238, 222, 0.2);
+  color: #d8e2d6;
+  font-size: 11px;
+  font-weight: 600;
   white-space: nowrap;
 }
 
 .order-ticket-card {
-  min-width: 128px;
-  max-width: 174px;
-  background: rgba(255, 251, 242, 0.95);
-  backdrop-filter: blur(8px);
-  border-radius: 12px;
-  border: 2px solid #3b2a22;
-  box-shadow: 0 8px 18px rgba(34, 22, 14, 0.18);
+  min-width: 118px;
+  max-width: 158px;
+  background: rgba(27, 40, 34, 0.8);
+  backdrop-filter: blur(10px);
+  border-radius: 11px;
+  border: 1px solid rgba(220, 236, 218, 0.22);
+  box-shadow: 0 8px 20px rgba(12, 20, 16, 0.3);
   overflow: hidden;
-  color: #3b2a22;
+  color: #f3ecdf;
 }
 
 .order-ticket-card.party-couple {
-  border-color: #c86d78;
+  border-color: rgba(224, 152, 164, 0.44);
 }
 
 .order-ticket-card.party-family {
-  border-color: #4f846e;
+  border-color: rgba(144, 202, 168, 0.44);
 }
 
 .ticket-head {
   display: flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 8px;
-  background: #3b2a22;
-  color: #fffbf2;
-  font-size: 10.5px;
-  font-weight: 800;
+  padding: 3.5px 8px;
+  background: rgba(20, 31, 26, 0.65);
+  color: #f3ecdf;
+  font-size: 10px;
+  font-weight: 700;
 }
 
 .order-ticket-card.party-couple .ticket-head {
-  background: #c86d78;
+  background: rgba(138, 72, 84, 0.55);
 }
 
 .order-ticket-card.party-family .ticket-head {
-  background: #4f846e;
+  background: rgba(58, 104, 82, 0.55);
 }
 
 .ticket-num {
-  opacity: 0.85;
+  opacity: 0.78;
 }
 
 .ticket-party {
@@ -814,8 +838,8 @@
 .ticket-items {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 5px 6px 6px;
+  gap: 2.5px;
+  padding: 4px 6px 5px;
 }
 
 .ticket-item-chip {
@@ -824,26 +848,27 @@
   gap: 4px;
   padding: 2px 5px;
   border-radius: 6px;
-  background: #faf3e8;
-  font-size: 10.5px;
+  background: rgba(255, 251, 242, 0.08);
+  font-size: 10px;
   font-weight: 700;
+  color: #f3ecdf;
   white-space: nowrap;
 }
 
 .ticket-item-chip.done {
-  opacity: 0.5;
+  opacity: 0.45;
   text-decoration: line-through;
-  background: #e6f2e4;
+  background: rgba(114, 184, 128, 0.18);
 }
 
 .ticket-item-chip.match-p1 {
-  background: #fdeae1;
-  box-shadow: inset 0 0 0 1.5px #d97b59;
+  background: rgba(217, 123, 89, 0.28);
+  box-shadow: inset 0 0 0 1px rgba(235, 160, 128, 0.65);
 }
 
 .ticket-item-chip.match-p2 {
-  background: #e4f2ec;
-  box-shadow: inset 0 0 0 1.5px #5e8c7a;
+  background: rgba(94, 140, 122, 0.28);
+  box-shadow: inset 0 0 0 1px rgba(146, 206, 174, 0.65);
 }
 
 .ticket-item-name {
@@ -853,7 +878,7 @@
 }
 
 .ticket-check {
-  color: #3b7d54;
+  color: #9ce0ac;
   font-weight: 900;
 }
 
@@ -1018,36 +1043,38 @@
 }
 
 .fp-held-chip {
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-radius: 999px;
-  background: rgba(255, 251, 242, 0.92);
-  border: 1.5px solid rgba(59, 42, 34, 0.25);
+  background: rgba(29, 43, 37, 0.82);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(226, 238, 222, 0.24);
   font-size: 11px;
-  font-weight: 800;
-  color: #3b2a22;
-  box-shadow: 0 3px 10px rgba(34, 22, 14, 0.14);
+  font-weight: 700;
+  color: #f3ecdf;
+  box-shadow: 0 4px 12px rgba(12, 20, 16, 0.24);
 }
 
 .fp-held-chip.perfect {
-  background: #e7faef;
-  border-color: #2f9e69;
-  color: #1d6b46;
+  background: rgba(42, 84, 62, 0.88);
+  border-color: rgba(142, 220, 168, 0.55);
+  color: #d8fbe2;
 }
 
 .fp-mouse-lock-btn {
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-radius: 999px;
-  border: 1.5px solid rgba(59, 42, 34, 0.24);
-  background: rgba(255, 251, 242, 0.88);
-  color: #3b2a22;
+  border: 1px solid rgba(226, 238, 222, 0.24);
+  background: rgba(29, 43, 37, 0.78);
+  backdrop-filter: blur(8px);
+  color: #f3ecdf;
   font-size: 10.5px;
-  font-weight: 800;
+  font-weight: 700;
   cursor: pointer;
 }
 
 .fp-mouse-lock-btn:hover {
-  background: #fffbf2;
-  border-color: #d97b59;
+  background: rgba(44, 66, 54, 0.92);
+  border-color: rgba(226, 238, 222, 0.45);
 }
 
 .split-bottom-zone {
@@ -1063,13 +1090,13 @@
 }
 
 .fp-prompt-card {
-  background: rgba(255, 251, 242, 0.95);
-  backdrop-filter: blur(8px);
+  background: rgba(27, 40, 34, 0.84);
+  backdrop-filter: blur(10px);
   border-radius: 12px;
-  padding: 6px 11px;
-  border: 2px solid #3b2a22;
-  box-shadow: 0 8px 20px rgba(34, 22, 14, 0.22);
-  color: #3b2a22;
+  padding: 6px 13px;
+  border: 1px solid rgba(226, 238, 222, 0.24);
+  box-shadow: 0 10px 24px rgba(12, 20, 16, 0.34);
+  color: #f3ecdf;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1077,11 +1104,11 @@
 }
 
 .fp-prompt-card.p1 {
-  border-color: #d97b59;
+  border-color: rgba(224, 154, 122, 0.48);
 }
 
 .fp-prompt-card.p2 {
-  border-color: #5e8c7a;
+  border-color: rgba(142, 196, 164, 0.48);
 }
 
 .fp-prompt-head {
@@ -1099,7 +1126,7 @@
 
 .fp-prompt-sub {
   font-size: 10.5px;
-  font-weight: 700;
+  font-weight: 600;
   opacity: 0.78;
 }
 
@@ -1111,12 +1138,12 @@
 }
 
 .fp-controls-whisper {
-  padding: 2px 8px;
+  padding: 2px 9px;
   border-radius: 999px;
-  background: rgba(59, 42, 34, 0.62);
-  color: #fffbf2;
+  background: rgba(22, 32, 27, 0.66);
+  color: rgba(240, 236, 226, 0.85);
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.15px;
   white-space: nowrap;
 }
@@ -1146,19 +1173,20 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 9px;
+  padding: 3.5px 10px;
   border-radius: 999px;
-  background: rgba(255, 251, 242, 0.92);
-  border: 1.5px solid rgba(59, 42, 34, 0.3);
-  box-shadow: 0 4px 12px rgba(34, 22, 14, 0.18);
-  color: #3b2a22;
+  background: rgba(29, 43, 37, 0.82);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(226, 238, 222, 0.24);
+  box-shadow: 0 5px 14px rgba(12, 20, 16, 0.26);
+  color: #f3ecdf;
   font-size: 10.5px;
-  font-weight: 800;
+  font-weight: 700;
   white-space: nowrap;
 }
 
 .fp-alert-pill.urgent {
-  background: linear-gradient(135deg, #fff4d6, #fde5ba);
-  border-color: #d97b59;
-  color: #8a351c;
+  background: rgba(74, 52, 34, 0.88);
+  border-color: rgba(235, 184, 108, 0.52);
+  color: #fce2b6;
 }

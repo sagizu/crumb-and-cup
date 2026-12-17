@@ -190,3 +190,17 @@
 | S12-3 | `code-reviewer` | Audit `itemMeshes.ts` & `renderer.ts` GPU resource tracking/disposal, zero per-frame allocations, and 60 FPS performance | Clean `PASS` sign-off | DONE |
 | S12-4 | `playtester` | Live First-Person Split-Screen playtest capturing close-ups of Espresso Machine, Grinder, Brick Oven, Fluted Marble Counter, and sculpted Products | Zero console/WebGL errors & verified high-realism screenshots | DONE |
 | S12-5 | `qa-engineer` | Run `typecheck`, `test`, `build`, push to GitHub, and confirm CI green | All tests, screenshots, and CI green | DONE |
+
+---
+
+## Sprint 13 — Leafy Corner Art Direction & Atmospheric Overhaul (Milestone 13)
+**Goal:** Shift Crumb & Cup decisively away from bright arcade/Overcooked visuals into **Leafy Corner's grounded, serene simulation aesthetic** across BOTH **3/4 Isometric** and **First-Person Split-Screen**: deep directional sun-vs-shadow lighting, **GTAO Ambient Occlusion + soft UnrealBloom post-processing**, muted botanical **sage-plaster / dark slate-paver / warm honey-plank** architecture, **instanced 3D meadow grass + blue wildflowers**, **real sculpted botanical houseplants (Monstera, Fern, Snake Plant, Pothos) & tiered racks**, **proportional 4.8-head human characters with articulated legs/arms (zero ball-puppets!)**, realistic slender POV hands, and a **serene translucent dark-sage corner HUD**.
+
+| ID | Agent | Task | Definition of Done | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| S13-1 | `project-manager` | Define Sprint 13 Leafy Corner overhaul scope & DoD in `TASK_BOARD.md` | Sprint 13 tracked cleanly | DONE |
+| S13-2 | `ui-ux-artist` | Add Leafy Corner textures (`textures.ts`), `src/game/botanicals.ts` (instanced grass/wildflowers, Monstera/Fern/Snake/Pothos, tiered racks, layered trees), `src/game/characters.ts` (proportional articulated humanoids), and upgrade `renderer.ts` (GTAO + UnrealBloom + deep contrast lighting + practical Edison lights + slender POV hands) | Both Isometric and First-Person views unmistakably embody Leafy Corner's grounded cozy simulation look at 60 FPS | DONE |
+| S13-3 | `ui-ux-artist` | Redesign `App.css` & order bubbles from thick-outline arcade cards into translucent dark-sage Leafy Corner glass pills & subtle cinema vignette | Serene, mature, minimal UI leaving ~90% of the world unobstructed | DONE |
+| S13-4 | `code-reviewer` | Audit `botanicals.ts`, `characters.ts`, `EffectComposer`/GTAO/Bloom disposal, zero per-frame allocations, and pure `engine.ts` separation | Clean `PASS` sign-off | DONE |
+| S13-5 | `playtester` | Live verification capturing BOTH **3/4 Isometric** AND **First-Person Split-Screen** screenshots at `1280×680` with 0 console/WebGL errors | Both views visually verified and compared against Leafy Corner reference | DONE |
+| S13-6 | `qa-engineer` | Run `typecheck`, `test`, `build`, push to GitHub, and confirm CI green | All tests, screenshots, and CI green | DONE |
