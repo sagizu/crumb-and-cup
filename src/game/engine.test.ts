@@ -29,6 +29,7 @@ import {
   findFirstPersonTarget,
   findSmartSnapStation,
   getActiveOrderTickets,
+  getBehindBackAlerts,
   getPlayerPrompt,
   hasUpgrade,
   moveYardItem,
@@ -868,5 +869,54 @@ describe('Crumb & Cup — Engine & Sprint 5 Overcooked × Leafy Corner', () => {
     const reloaded = createInitialState({ savedData: saved });
     expect(reloaded.settings.cameraMode).toBe('isometric');
     expect(reloaded.settings.splitLayout).toBe('horizontal');
+  });
+
+  it('produces directional Behind-Your-Back spatial alerts, distinct hand gestures, customer serve nod, and stereo playerId sound tags', () => {
+    const state = createInitialState({ cameraMode: 'first_person' });
+    state.isOpen = false;
+    const p1 = state.players[0];
+    const oven = state.stations.find((s) => s.id === 'stone_oven')!;
+    const counter = state.stations.find((s) => s.id === 'counter')!;
+
+    // 1. P1 faces South (+Z, yaw=0) at counter while Stone Oven directly behind has a ready baked tray -> 'behind' alert!
+    p1.x = oven.x + oven.w * 0.5;
+    p1.y = 256;
+    p1.yaw = 0;
+    p1.facingX = 0;
+    p1.facingY = 1;
+    oven.item = { kind: 'croissant_tray_baked', warm: true };
+
+    const alertsFacingSouth = getBehindBackAlerts(state, 0);
+    expect(alertsFacingSouth.some((a) => a.id === 'ready-stone_oven' && a.direction === 'behind')).toBe(
+      true,
+    );
+
+    // Turning 180° to face North toward the oven clears the off-screen oven alert!
+    p1.yaw = Math.PI;
+    p1.facingX = 0;
+    p1.facingY = -1;
+    const alertsFacingNorth = getBehindBackAlerts(state, 0);
+    expect(alertsFacingNorth.some((a) => a.id === 'ready-stone_oven')).toBe(false);
+
+    // 2. Face-to-face serving sets P1 gesture='serve', customer serveNodTimer > 0, and tags serve sound with playerId=1!
+    const guest = spawnCustomer(state, 'espresso_cup', 'takeaway', false, null)!;
+    guest.x = guest.targetX;
+    guest.y = guest.targetY;
+    guest.path = [];
+    guest.phase = 'waiting_at_counter';
+    p1.x = counter.x + counter.w * 0.5;
+    p1.y = counter.y - 24;
+    p1.yaw = 0;
+    p1.facingX = 0;
+    p1.facingY = 1;
+    p1.heldItem = { kind: 'espresso_cup', warm: true };
+
+    const serveIn = emptyInput();
+    serveIn.p1.pickupPressed = true;
+    stepGame(state, serveIn, 0.016);
+
+    expect(p1.interactGesture).toBe('serve');
+    expect(guest.serveNodTimer).toBeGreaterThan(0.5);
+    expect(state.pendingSounds.some((s) => s.kind === 'serve' && s.playerId === 1)).toBe(true);
   });
 });

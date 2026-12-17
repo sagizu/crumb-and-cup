@@ -1,15 +1,21 @@
 import { GARLAND_ON_MINUTES } from './config';
-import type { SoundEventKind } from './types';
+import type { PlayerId, SoundEventKind } from './types';
 
 /**
  * Gentle procedural Web Audio synthesizer for Crumb & Cup.
- * - Routes all SFX & ambient layers through a shared masterGain for instant click-free muting.
+ * - Routes all SFX & ambient layers through a gentle compressor + shared masterGain for click-free muting.
+ * - Supports Player-Anchored Split-Screen Stereo (-0.35 P1 / +0.35 P2) so co-op feels clear and cozy.
+ * - Live progress-coupled rising steam pitch & window-facing garden acoustics.
  * - Initializes AudioContext lazily on first user interaction (zero browser autoplay warnings).
  */
 export class CozyAudio {
   private ctx: AudioContext | null = null;
+  private mixBus: AudioNode | null = null;
   private masterGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private steamSource: AudioBufferSourceNode | null = null;
+  private steamFilter: BiquadFilterNode | null = null;
+  private steamGain: GainNode | null = null;
   private muted = false;
   private ambientTimer = 4.5;
 
@@ -26,13 +32,35 @@ export class CozyAudio {
   }
 
   dispose(): void {
+    this.stopSteamLoop();
     if (this.ctx) {
       void this.ctx.close().catch(() => {
         // Ignore close errors during teardown
       });
       this.ctx = null;
+      this.mixBus = null;
       this.masterGain = null;
       this.noiseBuffer = null;
+    }
+  }
+
+  private stopSteamLoop(): void {
+    if (this.steamSource) {
+      try {
+        this.steamSource.stop();
+      } catch {
+        // Ignore already-stopped source
+      }
+      this.steamSource.disconnect();
+      this.steamSource = null;
+    }
+    if (this.steamFilter) {
+      this.steamFilter.disconnect();
+      this.steamFilter = null;
+    }
+    if (this.steamGain) {
+      this.steamGain.disconnect();
+      this.steamGain = null;
     }
   }
 
@@ -48,6 +76,17 @@ export class CozyAudio {
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.setValueAtTime(this.muted ? 0.0001 : 0.9, this.ctx.currentTime);
       this.masterGain.connect(this.ctx.destination);
+
+      // Gentle dynamics compressor keeps overlapping 2-player café SFX warm and non-chaotic
+      if (typeof this.ctx.createDynamicsCompressor === 'function') {
+        const comp = this.ctx.createDynamicsCompressor();
+        comp.threshold.setValueAtTime(-16, this.ctx.currentTime);
+        comp.ratio.setValueAtTime(3.2, this.ctx.currentTime);
+        comp.connect(this.masterGain);
+        this.mixBus = comp;
+      } else {
+        this.mixBus = this.masterGain;
+      }
     }
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {
@@ -55,6 +94,24 @@ export class CozyAudio {
       });
     }
     return this.ctx;
+  }
+
+  private connectWithPan(
+    ctx: AudioContext,
+    node: AudioNode,
+    pan: number,
+  ): StereoPannerNode | null {
+    const dest = this.mixBus ?? this.masterGain;
+    if (!dest) return null;
+    if (pan !== 0 && typeof ctx.createStereoPanner === 'function') {
+      const panner = ctx.createStereoPanner();
+      panner.pan.setValueAtTime(Math.max(-1, Math.min(1, pan)), ctx.currentTime);
+      node.connect(panner);
+      panner.connect(dest);
+      return panner;
+    }
+    node.connect(dest);
+    return null;
   }
 
   private ensureNoiseBuffer(ctx: AudioContext): AudioBuffer {
@@ -82,6 +139,7 @@ export class CozyAudio {
     type: OscillatorType,
     volume: number,
     delay = 0,
+    pan = 0,
   ): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain) return;
@@ -102,11 +160,12 @@ export class CozyAudio {
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     osc.connect(gain);
-    gain.connect(this.masterGain);
+    const panner = this.connectWithPan(ctx, gain, pan);
 
     osc.onended = () => {
       osc.disconnect();
       gain.disconnect();
+      panner?.disconnect();
     };
 
     osc.start(now);
@@ -118,6 +177,7 @@ export class CozyAudio {
     freqEnd: number,
     duration: number,
     volume: number,
+    pan = 0,
   ): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain) return;
@@ -140,12 +200,13 @@ export class CozyAudio {
 
     source.connect(filter);
     filter.connect(gain);
-    gain.connect(this.masterGain);
+    const panner = this.connectWithPan(ctx, gain, pan);
 
     source.onended = () => {
       source.disconnect();
       filter.disconnect();
       gain.disconnect();
+      panner?.disconnect();
     };
 
     source.start(now);
@@ -153,94 +214,146 @@ export class CozyAudio {
   }
 
   /**
-   * Subtle time-of-day procedural garden ambiance (only triggers once AudioContext is running).
-   * - Morning (07:00–11:30): occasional gentle pentatonic birdsong chirp
-   * - Sunset (17:30+): soft distant twilight cricket shimmer
+   * Live continuous progress-coupled milk steam hiss: pitch rises smoothly as milk warms (1150Hz -> 2650Hz)
+   * so players literally HEAR silky microfoam peaking in First-Person POV!
    */
-  tickAmbient(dayTimeMinutes: number, dt: number): void {
+  tickLiveSteam(isSteaming: boolean, progress: number): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') {
+      if (this.steamGain && this.ctx) {
+        this.steamGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.04);
+      }
+      return;
+    }
+
+    const now = this.ctx.currentTime;
+    if (!isSteaming) {
+      if (this.steamGain) {
+        this.steamGain.gain.setTargetAtTime(0.0001, now, 0.06);
+      }
+      return;
+    }
+
+    if (!this.steamSource || !this.steamFilter || !this.steamGain) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.ensureNoiseBuffer(this.ctx);
+      src.loop = true;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.Q.setValueAtTime(2.4, now);
+      filter.frequency.setValueAtTime(1150, now);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      src.connect(filter);
+      filter.connect(gain);
+      const dest = this.mixBus ?? this.masterGain;
+      if (dest) gain.connect(dest);
+      src.start(now);
+      this.steamSource = src;
+      this.steamFilter = filter;
+      this.steamGain = gain;
+    }
+
+    const clamped = Math.max(0, Math.min(1, progress));
+    const targetFreq = 1150 + clamped * 1500; // Rising pitch as milk warms!
+    this.steamFilter.frequency.setTargetAtTime(targetFreq, now, 0.06);
+    this.steamGain.gain.setTargetAtTime(0.028, now, 0.06);
+  }
+
+  /**
+   * Subtle time-of-day procedural garden ambiance with window-facing acoustics!
+   * - Facing the sunlit Serving Window (`windowFactor -> 1`) opens up gentle garden birdsong & breeze.
+   */
+  tickAmbient(dayTimeMinutes: number, dt: number, windowFactor = 0.65): void {
     if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
     this.ambientTimer -= dt;
     if (this.ambientTimer > 0) return;
+
+    const acScale = 0.55 + Math.max(0, Math.min(1, windowFactor)) * 0.7;
 
     if (dayTimeMinutes < 11 * 60 + 30) {
       // Gentle morning birdsong two-note chirp
       const notes = [1046, 1175, 1318, 1568];
       const base = notes[Math.floor(Math.random() * notes.length)];
-      this.playTone(base, base * 1.18, 0.08, 'sine', 0.022, 0);
-      this.playTone(base * 1.12, base * 0.96, 0.09, 'sine', 0.018, 0.11);
-      this.ambientTimer = 6.5 + Math.random() * 5.0;
+      this.playTone(base, base * 1.18, 0.08, 'sine', 0.022 * acScale, 0);
+      this.playTone(base * 1.12, base * 0.96, 0.09, 'sine', 0.018 * acScale, 0.11);
+      this.ambientTimer = 6.2 + Math.random() * 4.8;
     } else if (dayTimeMinutes >= GARLAND_ON_MINUTES) {
       // Subtle warm evening cricket trill
-      this.playTone(3200, 3240, 0.05, 'sine', 0.01, 0);
-      this.playTone(3200, 3240, 0.05, 'sine', 0.01, 0.08);
+      this.playTone(3200, 3240, 0.05, 'sine', 0.01 * acScale, 0);
+      this.playTone(3200, 3240, 0.05, 'sine', 0.01 * acScale, 0.08);
       this.ambientTimer = 5.5 + Math.random() * 4.5;
     } else {
-      // Quiet midday gentle breeze
-      this.playSweptSteam(520, 420, 0.55, 0.008);
-      this.ambientTimer = 9.0 + Math.random() * 5.0;
+      // Quiet midday gentle garden breeze
+      this.playSweptSteam(520, 420, 0.55, 0.009 * acScale);
+      this.ambientTimer = 8.5 + Math.random() * 4.5;
     }
   }
 
-  play(kind: SoundEventKind): void {
+  play(kind: SoundEventKind, playerId?: PlayerId): void {
     if (this.muted) return;
+    // Gentle Split-Screen Stereo anchoring (-0.35 left for P1, +0.35 right for P2)
+    const pan = playerId === 1 ? -0.35 : playerId === 2 ? 0.35 : 0;
 
     switch (kind) {
       case 'pickup':
-        this.playTone(this.jitter(390), this.jitter(540), 0.11, 'sine', 0.085);
+        this.playTone(this.jitter(390), this.jitter(540), 0.11, 'sine', 0.085, 0, pan);
         break;
       case 'drop':
-        this.playTone(this.jitter(300), this.jitter(210), 0.1, 'triangle', 0.08);
+        this.playTone(this.jitter(300), this.jitter(210), 0.1, 'triangle', 0.08, 0, pan);
         break;
       case 'action':
-        this.playTone(this.jitter(440), this.jitter(520), 0.12, 'triangle', 0.07);
+        this.playTone(this.jitter(440), this.jitter(520), 0.12, 'triangle', 0.07, 0, pan);
         break;
       case 'snap_tick':
         // Ultra-subtle tactile tick when Smart Highlight snaps onto a new station
-        this.playTone(this.jitter(620), 540, 0.035, 'sine', 0.02);
+        this.playTone(this.jitter(620), 540, 0.035, 'sine', 0.02, 0, pan);
         break;
       case 'water':
       case 'wash':
-        this.playTone(520, 680, 0.09, 'sine', 0.07, 0);
-        this.playTone(620, 790, 0.11, 'sine', 0.06, 0.07);
+        this.playTone(520, 680, 0.09, 'sine', 0.07, 0, pan);
+        this.playTone(620, 790, 0.11, 'sine', 0.06, 0.07, pan);
         break;
       case 'chime':
-        this.playTone(660, 660, 0.16, 'sine', 0.065, 0);
-        this.playTone(880, 880, 0.22, 'sine', 0.055, 0.07);
+        this.playTone(660, 660, 0.16, 'sine', 0.065, 0, pan);
+        this.playTone(880, 880, 0.22, 'sine', 0.055, 0.07, pan);
         break;
       case 'sign_flip':
-        this.playTone(280, 420, 0.09, 'triangle', 0.08, 0);
-        this.playTone(420, 350, 0.1, 'triangle', 0.06, 0.06);
+        this.playTone(280, 420, 0.09, 'triangle', 0.08, 0, pan);
+        this.playTone(420, 350, 0.1, 'triangle', 0.06, 0.06, pan);
         break;
       case 'grind':
         // Rhythmic burr chatter + coffee bean rattle
-        this.playTone(this.jitter(145), 115, 0.09, 'sawtooth', 0.032, 0);
-        this.playTone(this.jitter(160), 125, 0.09, 'sawtooth', 0.032, 0.1);
-        this.playTone(this.jitter(150), 120, 0.1, 'sawtooth', 0.028, 0.2);
-        this.playSweptSteam(950, 720, 0.28, 0.024);
+        this.playTone(this.jitter(145), 115, 0.09, 'sawtooth', 0.032, 0, pan);
+        this.playTone(this.jitter(160), 125, 0.09, 'sawtooth', 0.032, 0.1, pan);
+        this.playTone(this.jitter(150), 120, 0.1, 'sawtooth', 0.028, 0.2, pan);
+        this.playSweptSteam(950, 720, 0.28, 0.024, pan);
         break;
       case 'brew':
-        // Warm espresso pump hum + soft ceramic-drip plinks
-        this.playTone(185, 220, 0.32, 'sine', 0.045, 0);
-        this.playSweptSteam(1300, 1550, 0.38, 0.035);
-        this.playTone(760, 820, 0.05, 'sine', 0.03, 0.22);
-        this.playTone(810, 870, 0.05, 'sine', 0.025, 0.34);
+        // Crisp metallic portafilter twist-lock clack + warm espresso pump hum + ceramic-drip plinks!
+        this.playTone(this.jitter(860), 420, 0.04, 'triangle', 0.075, 0, pan);
+        this.playTone(this.jitter(1240), 740, 0.045, 'square', 0.03, 0.045, pan);
+        this.playTone(185, 220, 0.34, 'sine', 0.045, 0.08, pan);
+        this.playSweptSteam(1300, 1550, 0.38, 0.035, pan);
+        this.playTone(760, 820, 0.05, 'sine', 0.03, 0.26, pan);
+        this.playTone(810, 870, 0.05, 'sine', 0.025, 0.38, pan);
         break;
       case 'froth':
-        // Rising microfoam steam wand swoosh (1800Hz -> 3200Hz)
-        this.playSweptSteam(1800, 3200, 0.5, 0.048);
+        // Rising microfoam steam wand initial swoosh (live continuous steam follows in tickLiveSteam!)
+        this.playSweptSteam(1500, 2600, 0.42, 0.042, pan);
         break;
       case 'dough_pat':
-        // Soft flour-dusted dough thump
-        this.playTone(this.jitter(125), 68, 0.12, 'sine', 0.095, 0);
-        this.playSweptSteam(750, 520, 0.1, 0.022);
+        // Tactile rhythmic wooden chop / flour-dusted dough thump!
+        this.playTone(this.jitter(135), 72, 0.1, 'sine', 0.09, 0, pan);
+        this.playTone(this.jitter(155), 82, 0.085, 'triangle', 0.065, 0.12, pan);
+        this.playSweptSteam(750, 520, 0.1, 0.02, pan);
         break;
       case 'oven_bell':
         this.playTone(1046, 1042, 0.42, 'sine', 0.095, 0);
         this.playTone(2092, 2085, 0.26, 'sine', 0.04, 0.01);
         break;
       case 'serve':
-        this.playTone(420, 640, 0.1, 'sine', 0.08, 0);
-        this.playTone(640, 820, 0.12, 'sine', 0.07, 0.05);
+        this.playTone(420, 640, 0.1, 'sine', 0.08, 0, pan);
+        this.playTone(640, 820, 0.12, 'sine', 0.07, 0.05, pan);
         break;
       case 'combo':
         // Celebratory Crumb & Cup Pairing Combo chordal lift!
@@ -254,12 +367,12 @@ export class CozyAudio {
         this.playTone(1318, 1318, 0.18, 'sine', 0.07, 0.14);
         break;
       case 'compost':
-        this.playTone(260, 175, 0.12, 'triangle', 0.065, 0);
-        this.playSweptSteam(680, 420, 0.14, 0.025);
+        this.playTone(260, 175, 0.12, 'triangle', 0.065, 0, pan);
+        this.playSweptSteam(680, 420, 0.14, 0.025, pan);
         break;
       case 'dog_bark':
-        this.playTone(340, 560, 0.09, 'triangle', 0.075, 0);
-        this.playTone(380, 620, 0.095, 'triangle', 0.065, 0.12);
+        this.playTone(340, 560, 0.09, 'triangle', 0.075, 0, pan);
+        this.playTone(380, 620, 0.095, 'triangle', 0.065, 0.12, pan);
         break;
       case 'polite_bye':
         // Warm descending friendly goodbye chime

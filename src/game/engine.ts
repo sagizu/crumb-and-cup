@@ -53,6 +53,8 @@ import {
   resolveActorObstacles,
 } from './pathfinding';
 import type {
+  AlertDirection,
+  BehindBackAlert,
   BusboyState,
   CameraMode,
   CustomerState,
@@ -71,6 +73,7 @@ import type {
   ParticleKind,
   PartyCompanion,
   PartyKind,
+  PlayerId,
   PlayerInputFrame,
   PlayerState,
   PlayerStationPrompt,
@@ -399,8 +402,12 @@ function spawnParticle(
   });
 }
 
-function emitSound(state: GameState, kind: SoundEventKind): void {
-  state.pendingSounds.push({ kind });
+function emitSound(
+  state: GameState,
+  kind: SoundEventKind,
+  playerId?: PlayerId,
+): void {
+  state.pendingSounds.push(playerId ? { kind, playerId } : { kind });
 }
 
 export function drainPendingSounds(state: GameState): SoundEvent[] {
@@ -612,6 +619,7 @@ function findNearestDog(player: PlayerState, dogs: readonly DogState[]): DogStat
 
 function petDog(state: GameState, player: PlayerState, dog: DogState): void {
   player.interactBounce = 1;
+  player.interactGesture = 'pickup';
   dog.petBounce = 1;
   const firstPet = !dog.petted;
   dog.petted = true;
@@ -916,6 +924,8 @@ function serveCounterCustomer(
 ): void {
   const itemKind = deliveredItem.kind as MenuItemKind;
   const basePrice = MENU_PRICES[itemKind];
+  player.interactGesture = 'serve';
+  customer.serveNodTimer = 0.85;
   let tip = 0;
   let heartsEarned = 0;
   const bonusTags: string[] = [];
@@ -1178,6 +1188,10 @@ function handlePickupOrDrop(
 ): void {
   const center = getStationCenter(station);
   player.interactBounce = 1;
+  player.interactGesture =
+    station.kind === 'espresso' || station.kind === 'cold_bar'
+      ? 'brew'
+      : 'pickup';
 
   // Independent side steam wand on the merged Espresso & Steam Bar remains usable even while the main brew deck is busy!
   if (station.kind === 'espresso' && station.steamReady) {
@@ -1676,6 +1690,12 @@ function handlePrimaryAction(
 ): void {
   const center = getStationCenter(station);
   player.interactBounce = 1;
+  player.interactGesture =
+    station.kind === 'prep_board' || station.kind === 'dough_bench'
+      ? 'chop'
+      : station.kind === 'espresso' || station.kind === 'cold_bar' || station.kind === 'grinder'
+        ? 'brew'
+        : 'pickup';
 
   // Pantry Basket refills are always allowed immediately on Grinder / Espresso Bar / Dough Bench / Cold Bar (even while busy!)
   if (
@@ -1925,6 +1945,12 @@ function handleSecondaryAction(
 ): void {
   const center = getStationCenter(station);
   player.interactBounce = 1;
+  player.interactGesture =
+    station.kind === 'dough_bench'
+      ? 'chop'
+      : station.kind === 'espresso' || station.kind === 'cold_bar'
+        ? 'brew'
+        : 'pickup';
 
   if (isStationInSweetSpot(station)) {
     pullSweetSpotPerfect(state, player, station);
@@ -2505,6 +2531,143 @@ export function getPlayerPrompt(
   };
 }
 
+const PLAYER_PAN_SOUNDS = new Set<SoundEventKind>([
+  'pickup',
+  'drop',
+  'action',
+  'water',
+  'wash',
+  'grind',
+  'brew',
+  'froth',
+  'dough_pat',
+  'serve',
+  'compost',
+  'snap_tick',
+  'sign_flip',
+  'dog_bark',
+]);
+
+function classifyRelativeDirection(
+  player: PlayerState,
+  targetX: number,
+  targetY: number,
+): AlertDirection | null {
+  const dx = targetX - player.x;
+  const dy = targetY - player.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 1) return null;
+  const nx = dx / dist;
+  const ny = dy / dist;
+
+  const fwdX = Math.sin(player.yaw);
+  const fwdY = Math.cos(player.yaw);
+  const rightX = -Math.cos(player.yaw);
+  const rightY = Math.sin(player.yaw);
+
+  const forwardDot = nx * fwdX + ny * fwdY;
+  // Already cleanly inside the player's forward sightline -> no off-screen alert needed!
+  if (forwardDot >= 0.42) return null;
+  if (forwardDot <= -0.35) return 'behind';
+  const rightDot = nx * rightX + ny * rightY;
+  return rightDot < 0 ? 'left' : 'right';
+}
+
+/**
+ * Pure First-Person spatial awareness helper: returns up to 2 concise directional alerts
+ * for ready appliances, active Sweet Spots, or a waiting VIP Critic outside this player's FOV!
+ */
+export function getBehindBackAlerts(
+  state: GameState,
+  playerIndex: 0 | 1,
+): BehindBackAlert[] {
+  const player = state.players[playerIndex];
+  const candidates: (BehindBackAlert & { priority: number })[] = [];
+
+  for (const station of state.stations) {
+    const cx = station.x + station.w * 0.5;
+    const cy = station.y + station.h * 0.5;
+
+    if (isStationInSweetSpot(station)) {
+      const dir = classifyRelativeDirection(player, cx, cy);
+      if (dir) {
+        candidates.push({
+          id: `sweet-${station.id}`,
+          icon: '★',
+          label: `${station.label} Sweet Spot!`,
+          direction: dir,
+          urgent: true,
+          priority: 1,
+        });
+      }
+      continue;
+    }
+
+    if (station.kind === 'stone_oven' && station.item) {
+      const dir = classifyRelativeDirection(player, cx, cy);
+      if (dir) {
+        candidates.push({
+          id: `ready-${station.id}`,
+          icon: '🔔',
+          label: 'Oven Ready!',
+          direction: dir,
+          urgent: true,
+          priority: 2,
+        });
+      }
+    } else if (
+      station.kind === 'espresso' &&
+      (station.item || station.steamReady)
+    ) {
+      const dir = classifyRelativeDirection(player, cx, cy);
+      if (dir) {
+        candidates.push({
+          id: `ready-${station.id}`,
+          icon: '☕',
+          label: station.item
+            ? `${ITEM_LABELS[station.item.kind]} Ready`
+            : 'Steamed Milk Ready',
+          direction: dir,
+          priority: 4,
+        });
+      }
+    } else if (
+      (station.kind === 'cold_bar' || station.kind === 'prep_board') &&
+      station.item
+    ) {
+      const dir = classifyRelativeDirection(player, cx, cy);
+      if (dir) {
+        candidates.push({
+          id: `ready-${station.id}`,
+          icon: station.kind === 'cold_bar' ? '🧊' : '🥑',
+          label: `${ITEM_LABELS[station.item.kind]} Ready`,
+          direction: dir,
+          priority: 5,
+        });
+      }
+    }
+  }
+
+  for (const c of state.customers) {
+    if (c.isVip && c.phase === 'waiting_at_counter') {
+      const dir = classifyRelativeDirection(player, c.x, c.y);
+      if (dir) {
+        candidates.push({
+          id: `vip-${c.id}`,
+          icon: '⭐',
+          label: `${c.name} at Window!`,
+          direction: dir,
+          urgent: true,
+          priority: 3,
+        });
+      }
+    }
+  }
+
+  candidates.sort((a, b) => a.priority - b.priority);
+  return candidates.slice(0, 2).map(({ priority: _p, ...alert }) => alert);
+}
+
 export interface OrderTicketSnapshot {
   customerId: number;
   ticketNumber: number;
@@ -3020,6 +3183,9 @@ function stepCustomersAndDogs(state: GameState, dt: number): void {
 
   for (let i = state.customers.length - 1; i >= 0; i -= 1) {
     const c = state.customers[i];
+    if (c.serveNodTimer && c.serveNodTimer > 0) {
+      c.serveNodTimer = Math.max(0, c.serveNodTimer - dt);
+    }
     tickWarmth(c.carriedItem, dt);
     for (const comp of c.companions) {
       tickWarmth(comp.carriedItem, dt);
@@ -4368,8 +4534,10 @@ export function stepGame(
     player.highlightedDogId = nearbyDog?.id ?? null;
     player.highlightedSpillId = nearbySpill?.id ?? null;
 
+    const soundsStart = state.pendingSounds.length;
+
     if (snapped && snapped.id !== prevSnapId && player.moving) {
-      emitSound(state, 'snap_tick');
+      emitSound(state, 'snap_tick', player.id);
     }
 
     if (pInput.pickupPressed) {
@@ -4382,6 +4550,7 @@ export function stepGame(
 
     if (pInput.actionPressed) {
       if (nearbySpill) {
+        player.interactGesture = 'wipe';
         wipeSpill(state, player, nearbySpill);
       } else if (nearbyDog && (!snapped || snapped.kind === 'picnic_table')) {
         petDog(state, player, nearbyDog);
@@ -4394,6 +4563,14 @@ export function stepGame(
 
     if (pInput.secondaryActionPressed && snapped) {
       handleSecondaryAction(state, player, snapped);
+    }
+
+    // Tag player-local SFX with playerId for gentle Split-Screen stereo panning (-0.35 / +0.35)!
+    for (let sIdx = soundsStart; sIdx < state.pendingSounds.length; sIdx += 1) {
+      const ev = state.pendingSounds[sIdx];
+      if (!ev.playerId && PLAYER_PAN_SOUNDS.has(ev.kind)) {
+        ev.playerId = player.id;
+      }
     }
   }
 

@@ -162,3 +162,18 @@
 | S10-4 | `code-reviewer` | Audit `assets.ts`, `renderer.ts` HDRI/PBR disposal, Desktop launcher path confinement & error handling, and 60 FPS hygiene | Clean `PASS` sign-off | DONE |
 | S10-5 | `playtester` | Live playtest verifying close-up Brick Oven, Espresso Machine, articulated 5-finger POV hands, realistic smiling customers, HDRI reflections, and 0 console/WebGL/404 errors | Verified live screenshot with zero regressions | DONE |
 | S10-6 | `qa-engineer` | Verify `typecheck`, `test`, `build`, push to GitHub, and confirm CI green | All tests, screenshots, and CI green | DONE |
+
+---
+
+## Sprint 11 — First-Person Tactile Barista Gameplay, Live Machine Animations, Spatial Alerts & Split-Screen Audio (Milestone 11)
+**Goal:** Make First-Person Split-Screen feel genuinely *alive* and hands-on: **physical cup filling under espresso spouts + portafilter twist-lock**, **milk pitcher rising onto the steam wand with live rising steam audio pitch**, **Brick Stone Oven baking glow & hinged glass door**, **rhythmic avocado knife chopping & matcha whisking**, **distinct 5-finger First-Person hand gestures (serve reach / brew / chop / wipe)**, **face-to-face smiling customer nod on serve**, **directional "Behind Your Back" alerts per viewport**, and **gentle P1/P2 stereo panning + window acoustics**!
+
+| ID | Agent | Task | Definition of Done | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| S11-1 | `project-manager` | Define Sprint 11 scope & DoD in `TASK_BOARD.md` | Sprint 11 tracked cleanly | DONE |
+| S11-2 | `game-developer` | Add `InteractGesture`, `BehindBackAlert`, `SoundEvent.playerId`, `CustomerState.serveNodTimer`, and pure `getBehindBackAlerts()` in `types.ts` & `engine.ts` + Vitest coverage | Pure `engine.ts` + tests cover directional alerts, gestures, and serve nod | DONE |
+| S11-3 | `audio-juice-designer` | Upgrade `audio.ts` with player-anchored stereo panning (`-0.35/+0.35`), subtle pitch jitter, portafilter twist-lock clack, live progress-coupled rising steam pitch, and window-facing garden birdsong acoustics | Cozy, clear split-screen audio mix with zero harsh overlap | DONE |
+| S11-4 | `ui-ux-artist` | Animate portafilter lock, rising espresso liquid inside cup under spouts, rising steam pitcher, baking oven tray + embers, rhythmic prep knife & matcha whisk, distinct 5-finger POV hand gestures, customer happy nod, and directional alert chips in `renderer.ts` + `SplitScreenHud.tsx` | Every station visibly comes alive up close at 60 FPS | DONE |
+| S11-5 | `code-reviewer` | Audit audio node lifecycle/disposal, zero per-frame allocations in machine animations, and pure `engine.ts` boundary | Clean `PASS` sign-off | DONE |
+| S11-6 | `playtester` | Live First-Person Split-Screen playtest verifying live espresso brew fill, steam pitcher rise, oven baking, hand gestures, directional behind-back alerts, and 0 console/WebGL errors | Verified live screenshot & smooth gameplay | DONE |
+| S11-7 | `qa-engineer` | Run `typecheck`, `test`, `build`, push to GitHub, and confirm CI green | All tests, screenshots, and CI green | DONE |

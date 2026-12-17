@@ -10,6 +10,18 @@ export type CameraMode = 'first_person' | 'isometric';
 
 export type SplitLayout = 'vertical' | 'horizontal';
 
+export type InteractGesture = 'pickup' | 'brew' | 'chop' | 'serve' | 'wipe';
+
+export type AlertDirection = 'behind' | 'left' | 'right';
+
+export interface BehindBackAlert {
+  id: string;
+  label: string;
+  icon: string;
+  direction: AlertDirection;
+  urgent?: boolean;
+}
+
 export type DayMedal = 'none' | 'bronze' | 'silver' | 'gold';
 
 export type DayPeriod = 'morning' | 'midday' | 'afternoon' | 'sunset';
@@ -206,6 +218,8 @@ export interface CustomerState {
   hasDog: boolean;
   /** True for the daily visiting VIP Coffee Critic (beret + big tip + End-of-Day review!) */
   isVip?: boolean;
+  /** Cheerful happy nod/hop animation timer (seconds) right after being handed a drink or pastry! */
+  serveNodTimer?: number;
 }
 
 export interface SpillState {
@@ -259,6 +273,8 @@ export interface PlayerState {
   inputMode: InputMode;
   /** Brief animation timer on pickup/action */
   interactBounce: number;
+  /** Distinct First-Person hand gesture matching the latest interaction */
+  interactGesture?: InteractGesture;
   apronColor: string;
   accentColor: string;
 }
@@ -413,6 +429,8 @@ export type SoundEventKind =
 
 export interface SoundEvent {
   kind: SoundEventKind;
+  /** Optional player ID (1 = gently panned left, 2 = gently panned right in Split-Screen POV) */
+  playerId?: PlayerId;
 }
 
 export interface GameSettings {

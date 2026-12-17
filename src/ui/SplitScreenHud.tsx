@@ -1,5 +1,7 @@
 import { ITEM_LABELS } from '../game/config';
 import type {
+  AlertDirection,
+  BehindBackAlert,
   HeldItem,
   InputMode,
   PlayerId,
@@ -7,6 +9,12 @@ import type {
   PromptActionSlot,
   SplitLayout,
 } from '../game/types';
+
+function getDirectionPrefix(dir: AlertDirection): string {
+  if (dir === 'left') return '⬅';
+  if (dir === 'right') return '➡';
+  return '🔄';
+}
 
 function getKeycapLabel(
   playerId: PlayerId,
@@ -31,6 +39,7 @@ function getKeycapLabel(
 interface SplitScreenHudProps {
   splitLayout: SplitLayout;
   prompts: readonly [PlayerStationPrompt | null, PlayerStationPrompt | null];
+  alerts: readonly [readonly BehindBackAlert[], readonly BehindBackAlert[]];
   heldItems: readonly [HeldItem | null, HeldItem | null];
   inputModes: readonly [InputMode, InputMode];
   pointerLocked: boolean;
@@ -41,11 +50,12 @@ interface SplitScreenHudProps {
  * Clean First-Person Split-Screen overlay:
  * - Slim warm-wood split divider (Vertical Left/Right or Horizontal Top/Bottom)
  * - Soft centered cozy reticle per half that glows warm when targeting a station, spill, or dog
- * - Minimal P1/P2 corner badge + held item pill + contextual action card anchored inside each viewport
+ * - Minimal P1/P2 corner badge + held item pill + directional off-screen alerts + contextual action card
  */
 export function SplitScreenHud({
   splitLayout,
   prompts,
+  alerts,
   heldItems,
   inputModes,
   pointerLocked,
@@ -65,6 +75,7 @@ export function SplitScreenHud({
 
       {players.map(({ id, name, idx }) => {
         const prompt = prompts[idx];
+        const playerAlerts = alerts[idx];
         const held = heldItems[idx];
         const mode = inputModes[idx];
         const hasTarget = Boolean(prompt);
@@ -114,6 +125,23 @@ export function SplitScreenHud({
                 </button>
               )}
             </div>
+
+            {/* Directional Behind-Your-Back Cozy Spatial Alerts (Zero tunnel vision!) */}
+            {playerAlerts.length > 0 && (
+              <div className="fp-spatial-alerts" aria-live="polite">
+                {playerAlerts.map((al) => (
+                  <div
+                    key={al.id}
+                    className={`fp-alert-pill dir-${al.direction}${al.urgent ? ' urgent' : ''}`}
+                  >
+                    <span>{getDirectionPrefix(al.direction)}</span>
+                    <span>
+                      {al.icon} {al.label}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
 
             {/* Bottom-Centered Contextual Prompt inside this Player's Viewport */}
             <div className="split-bottom-zone">

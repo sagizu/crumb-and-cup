@@ -74,7 +74,13 @@ interface StationRig {
   steamPitcherGroup?: THREE.Group;
   steamFoamCap?: THREE.Mesh;
   espressoStream?: THREE.Mesh;
+  portafilterPivot?: THREE.Group;
+  brewingCupGroup?: THREE.Group;
+  brewingLiquid?: THREE.Mesh;
   ovenDoorPivot?: THREE.Group;
+  ovenBakingTray?: THREE.Mesh;
+  matchaWhisk?: THREE.Group;
+  prepKnife?: THREE.Group;
   currentItemKey: string | null;
   currentDisplaySnapshot: { kind: ItemKind; warm: boolean; perfect: boolean }[];
   baseY: number;
@@ -1411,7 +1417,13 @@ export class CrumbAndCupRenderer {
     let steamPitcherGroup: THREE.Group | undefined;
     let steamFoamCap: THREE.Mesh | undefined;
     let espressoStream: THREE.Mesh | undefined;
+    let portafilterPivot: THREE.Group | undefined;
+    let brewingCupGroup: THREE.Group | undefined;
+    let brewingLiquid: THREE.Mesh | undefined;
     let ovenDoorPivot: THREE.Group | undefined;
+    let ovenBakingTray: THREE.Mesh | undefined;
+    let matchaWhisk: THREE.Group | undefined;
+    let prepKnife: THREE.Group | undefined;
 
     const addCabinet = (h = 1.0, topMat: THREE.Material = marbleMat) => {
       const body = new THREE.Mesh(
@@ -1603,7 +1615,9 @@ export class CrumbAndCupRenderer {
           root.add(powerLed);
 
           // Dual chrome E61 groupheads with twin spouts & walnut-handled portafilters!
-          for (const gx of [bodyLeft - 0.58, bodyLeft + 0.58]) {
+          const groupPositions = [bodyLeft - 0.58, bodyLeft + 0.58];
+          for (let gi = 0; gi < groupPositions.length; gi += 1) {
+            const gx = groupPositions[gi];
             const groupHead = new THREE.Mesh(
               ownGeom(new THREE.CylinderGeometry(0.17, 0.15, 0.22, 16)),
               chromeMat,
@@ -1621,16 +1635,22 @@ export class CrumbAndCupRenderer {
               root.add(spout);
             }
 
+            const pfPivot = new THREE.Group();
+            pfPivot.position.set(gx, 1.44, 0.4);
             const handle = new THREE.Mesh(
               ownGeom(new THREE.CylinderGeometry(0.042, 0.056, 0.38, 10)),
               darkOakMat,
             );
             handle.rotation.x = Math.PI * 0.42;
-            handle.position.set(gx, 1.44, 0.62);
-            root.add(handle);
+            handle.position.set(0, 0, 0.22);
+            pfPivot.add(handle);
+            root.add(pfPivot);
+            if (gi === 0) {
+              portafilterPivot = pfPivot;
+            }
           }
 
-          // Animated golden-crema espresso extraction stream (visible while brewing!)
+          // Animated golden-crema espresso extraction stream + live filling porcelain cup beneath spouts!
           espressoStream = new THREE.Mesh(
             ownGeom(new THREE.CylinderGeometry(0.022, 0.016, 0.26, 8)),
             ownMat(
@@ -1645,6 +1665,23 @@ export class CrumbAndCupRenderer {
           espressoStream.position.set(bodyLeft - 0.58, 1.26, 0.4);
           espressoStream.visible = false;
           root.add(espressoStream);
+
+          brewingCupGroup = new THREE.Group();
+          brewingCupGroup.position.set(bodyLeft - 0.58, 1.155, 0.4);
+          const brewCupBody = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.12, 0.095, 0.17, 14)),
+            this.itemMaterials.ceramic,
+          );
+          brewCupBody.position.y = 0.085;
+          brewingCupGroup.add(brewCupBody);
+          brewingLiquid = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.105, 0.095, 0.03, 14)),
+            this.itemMaterials.espresso,
+          );
+          brewingLiquid.position.y = 0.04;
+          brewingCupGroup.add(brewingLiquid);
+          brewingCupGroup.visible = false;
+          root.add(brewingCupGroup);
 
           // INTEGRATED RIGHT-SIDE CHROME STEAM WAND & STAINLESS MILK PITCHER!
           const wandPipe = new THREE.Mesh(
@@ -1833,12 +1870,12 @@ export class CrumbAndCupRenderer {
           dome.receiveShadow = true;
           root.add(dome);
 
-          // Cast-iron arched oven fascia frame
+          // Cast-iron arched oven fascia frame (sits cleanly in front of the brick dome front at z = 0.83)
           const archFrame = new THREE.Mesh(
             ownGeom(new THREE.TorusGeometry(0.46, 0.075, 10, 18, Math.PI)),
             castIronMat,
           );
-          archFrame.position.set(0, 1.12, 0.72);
+          archFrame.position.set(0, 1.12, 0.83);
           root.add(archFrame);
 
           for (const px of [-0.46, 0.46]) {
@@ -1846,7 +1883,7 @@ export class CrumbAndCupRenderer {
               ownGeom(new THREE.BoxGeometry(0.14, 0.36, 0.16)),
               castIronMat,
             );
-            pillar.position.set(px, 1.16, 0.71);
+            pillar.position.set(px, 1.16, 0.82);
             root.add(pillar);
           }
 
@@ -1855,52 +1892,61 @@ export class CrumbAndCupRenderer {
             ownGeom(new THREE.CircleGeometry(0.43, 18, 0, Math.PI)),
             ownMat(
               new THREE.MeshStandardMaterial({
-                color: '#22110B',
-                emissive: '#8A3310',
-                emissiveIntensity: 0.85,
-                roughness: 0.9,
+                color: '#1A0B06',
+                emissive: '#6E2408',
+                emissiveIntensity: 0.75,
+                roughness: 0.92,
               }),
             ),
           );
-          firebox.position.set(0, 1.12, 0.74);
+          firebox.position.set(0, 1.12, 0.845);
           root.add(firebox);
 
           const fireboxLower = new THREE.Mesh(
             ownGeom(new THREE.PlaneGeometry(0.86, 0.14)),
             ownMat(
               new THREE.MeshStandardMaterial({
-                color: '#22110B',
-                emissive: '#9E3C12',
-                emissiveIntensity: 0.95,
-                roughness: 0.9,
+                color: '#1A0B06',
+                emissive: '#8A300C',
+                emissiveIntensity: 0.85,
+                roughness: 0.92,
               }),
             ),
           );
-          fireboxLower.position.set(0, 1.06, 0.742);
+          fireboxLower.position.set(0, 1.06, 0.848);
           root.add(fireboxLower);
 
           const emberMat = ownMat(
             new THREE.MeshStandardMaterial({
               color: '#FF9A3C',
-              emissive: '#FF6A1A',
-              emissiveIntensity: 2.3,
-              roughness: 0.45,
+              emissive: '#FF5E14',
+              emissiveIntensity: 2.6,
+              roughness: 0.4,
             }),
           );
           for (const [ex, ez, er] of [
-            [-0.2, 0.75, 0.085],
-            [0, 0.76, 0.105],
-            [0.2, 0.75, 0.08],
+            [-0.2, 0.86, 0.085],
+            [0, 0.865, 0.105],
+            [0.2, 0.86, 0.08],
           ]) {
             const ember = new THREE.Mesh(ownGeom(new THREE.DodecahedronGeometry(er, 0)), emberMat);
-            ember.scale.set(1.2, 0.5, 0.6);
-            ember.position.set(ex, 1.05, ez);
+            ember.scale.set(1.2, 0.5, 0.55);
+            ember.position.set(ex, 1.06, ez);
             root.add(ember);
           }
 
+          // Warm golden baking tray visible inside the hearth while pastries bake!
+          ovenBakingTray = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(0.56, 0.05, 0.16)),
+            this.itemMaterials.croissant,
+          );
+          ovenBakingTray.position.set(0, 1.16, 0.86);
+          ovenBakingTray.visible = false;
+          root.add(ovenBakingTray);
+
           // Hinged glass & cast-iron oven door (swings open when baked pastries are ready!)
           ovenDoorPivot = new THREE.Group();
-          ovenDoorPivot.position.set(-0.44, 1.24, 0.78);
+          ovenDoorPivot.position.set(-0.44, 1.24, 0.9);
           const doorGlass = new THREE.Mesh(
             ownGeom(new THREE.BoxGeometry(0.84, 0.44, 0.03)),
             glassMat,
@@ -2073,6 +2119,23 @@ export class CrumbAndCupRenderer {
           matchaTin.castShadow = true;
           root.add(matchaTin);
 
+          // Bamboo chasen whisk standing in the ceremonial matcha bowl (spins briskly while whisking!)
+          matchaWhisk = new THREE.Group();
+          matchaWhisk.position.set(sw * 0.22, 1.24, 0.08);
+          const whiskHandle = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.032, 0.04, 0.16, 10)),
+            oakMat,
+          );
+          whiskHandle.position.y = 0.08;
+          matchaWhisk.add(whiskHandle);
+          const whiskTines = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.08, 0.04, 0.1, 10)),
+            oakMat,
+          );
+          whiskTines.position.y = -0.02;
+          matchaWhisk.add(whiskTines);
+          root.add(matchaWhisk);
+
           itemAnchor.position.set(0, 1.14, 0);
           break;
         }
@@ -2122,14 +2185,23 @@ export class CrumbAndCupRenderer {
           avoWhole.castShadow = true;
           root.add(avoWhole);
 
-          // Bread knife resting neatly beside cutting board
+          // Chef bread knife (rocks rhythmically while slicing Avocado Toast!)
+          prepKnife = new THREE.Group();
+          prepKnife.position.set(-sw * 0.16, 1.08, 0.26);
           const blade = new THREE.Mesh(
-            ownGeom(new THREE.BoxGeometry(0.65, 0.03, 0.1)),
+            ownGeom(new THREE.BoxGeometry(0.52, 0.03, 0.1)),
             chromeMat,
           );
-          blade.position.set(-sw * 0.16, 1.07, 0.28);
-          blade.rotation.y = 0.15;
-          root.add(blade);
+          blade.position.set(-0.08, 0, 0);
+          prepKnife.add(blade);
+          const knifeHandle = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(0.22, 0.055, 0.07)),
+            darkOakMat,
+          );
+          knifeHandle.position.set(0.26, 0.01, 0);
+          prepKnife.add(knifeHandle);
+          prepKnife.rotation.y = 0.15;
+          root.add(prepKnife);
 
           itemAnchor.position.set(-sw * 0.08, 1.08, -0.04);
           break;
@@ -2576,7 +2648,13 @@ export class CrumbAndCupRenderer {
         steamPitcherGroup,
         steamFoamCap,
         espressoStream,
+        portafilterPivot,
+        brewingCupGroup,
+        brewingLiquid,
         ovenDoorPivot,
+        ovenBakingTray,
+        matchaWhisk,
+        prepKnife,
         currentItemKey: null,
         currentDisplaySnapshot: [],
         baseY,
@@ -4153,11 +4231,29 @@ export class CrumbAndCupRenderer {
       }
 
       if (rig.steamPitcherGroup) {
-        const steaming = station.steamDuration > 0 && station.steamProgress < 1;
-        rig.steamPitcherGroup.rotation.z = steaming ? Math.sin(t * 28) * 0.06 : 0;
+        const steaming =
+          (station.steamDuration > 0 && station.steamProgress < 1) ||
+          (station.processDuration > 0 &&
+            station.progress < 1 &&
+            station.processingOutput === 'latte_cup');
+        // Physically lift the stainless pitcher onto the chrome steam wand tip while steaming!
+        const targetPitcherY = steaming ? 1.24 : 1.05;
+        rig.steamPitcherGroup.position.y +=
+          (targetPitcherY - rig.steamPitcherGroup.position.y) * 0.18;
+        rig.steamPitcherGroup.rotation.z = steaming ? Math.sin(t * 28) * 0.065 : 0;
       }
       if (rig.steamFoamCap) {
         rig.steamFoamCap.visible = station.steamReady;
+      }
+      if (rig.portafilterPivot) {
+        const brewing =
+          station.processDuration > 0 &&
+          station.progress < 1 &&
+          station.processingOutput === 'espresso_cup';
+        // Smoothly twist-lock portafilter into center during espresso extraction!
+        const targetPfYaw = brewing ? 0 : -0.42;
+        rig.portafilterPivot.rotation.y +=
+          (targetPfYaw - rig.portafilterPivot.rotation.y) * 0.2;
       }
       if (rig.espressoStream) {
         const brewing =
@@ -4172,12 +4268,50 @@ export class CrumbAndCupRenderer {
             0.92 + Math.cos(t * 28) * 0.12,
           );
         }
+        if (rig.brewingCupGroup && rig.brewingLiquid) {
+          rig.brewingCupGroup.visible = brewing;
+          if (brewing) {
+            // Physically fill the porcelain cup from bottom to rim as espresso brews!
+            rig.brewingLiquid.position.y = 0.035 + station.progress * 0.125;
+          }
+        }
       }
       if (rig.ovenDoorPivot) {
         // Swing glass oven door gently open when fresh baked goods are waiting, shut tightly while baking!
         const targetAngle = station.item ? -1.15 : 0;
         rig.ovenDoorPivot.rotation.y +=
           (targetAngle - rig.ovenDoorPivot.rotation.y) * 0.14;
+      }
+      if (rig.ovenBakingTray) {
+        const baking = station.processDuration > 0 && station.progress < 1;
+        rig.ovenBakingTray.visible = baking;
+        if (baking) {
+          rig.ovenBakingTray.scale.y = 0.85 + station.progress * 0.55; // Pastries visibly rise!
+        }
+      }
+      if (rig.matchaWhisk) {
+        const whisking =
+          station.processDuration > 0 &&
+          station.progress < 1 &&
+          station.processingOutput === 'iced_matcha';
+        if (whisking) {
+          rig.matchaWhisk.rotation.y = t * 18;
+          rig.matchaWhisk.position.y = 1.22 + Math.sin(t * 24) * 0.03;
+        } else {
+          rig.matchaWhisk.rotation.y = 0;
+          rig.matchaWhisk.position.y = 1.24;
+        }
+      }
+      if (rig.prepKnife) {
+        const slicing = station.processDuration > 0 && station.progress < 1;
+        if (slicing) {
+          // Rhythmic chef's knife chop across the cutting board!
+          rig.prepKnife.position.y = 1.15 + Math.abs(Math.sin(t * 16)) * 0.12;
+          rig.prepKnife.rotation.z = Math.sin(t * 16) * 0.28;
+        } else {
+          rig.prepKnife.position.y = 1.08;
+          rig.prepKnife.rotation.z = 0;
+        }
       }
 
       if (rig.flowersGroup) {
@@ -4263,13 +4397,17 @@ export class CrumbAndCupRenderer {
         customer.phase === 'walking_to_table' ||
         customer.phase === 'leaving';
 
+      const nodTimer = customer.serveNodTimer ?? 0;
+      const happyHop = nodTimer > 0 ? Math.abs(Math.sin(nodTimer * Math.PI * 2.4)) * 0.16 : 0;
+      const happyNod = nodTimer > 0 ? Math.sin(nodTimer * Math.PI * 4) * 0.14 : 0;
+
       // Seated guests sit right on the wooden picnic bench height (0.36m) with a cozy sipping sway!
       rig.root.position.set(toX(customer.x), isSeated ? 0.24 : 0, toZ(customer.y));
       rig.bodyGroup.rotation.y = Math.atan2(customer.facingX, customer.facingY);
+      rig.bodyGroup.rotation.x = happyNod;
       rig.bodyGroup.rotation.z = isSeated ? Math.sin(t * 1.8 + customer.id) * 0.04 : 0;
-      rig.bodyGroup.position.y = isWalking
-        ? Math.abs(Math.sin(customer.walkCycle)) * 0.13
-        : 0;
+      rig.bodyGroup.position.y =
+        (isWalking ? Math.abs(Math.sin(customer.walkCycle)) * 0.13 : 0) + happyHop;
 
       this.syncItemMesh(rig, customer.carriedItem);
 
@@ -4591,15 +4729,53 @@ export class CrumbAndCupRenderer {
         this.renderer.clear();
         this.renderer.render(this.scene, cam);
 
-        // Render First-Person Barista Hands + Held Item with clearDepth() so items NEVER clip counters!
+        // Render First-Person Barista Hands + Held Item with distinct physical gestures per action!
         this.syncItemMesh(vm, player.heldItem);
         const swayX = player.moving ? Math.sin(player.walkCycle * 0.5) * 0.018 : 0;
         const swayY = player.moving
           ? Math.abs(Math.cos(player.walkCycle * 0.5)) * 0.016
           : Math.sin(t * 2.2 + i) * 0.006;
-        const actionDip = player.interactBounce * 0.055;
-        vm.handRig.position.set(swayX, -swayY - actionDip, -actionDip * 0.7);
-        vm.handRig.rotation.x = -actionDip * 2.2;
+        const b = player.interactBounce;
+        const gesture = player.interactGesture ?? 'pickup';
+        let gX = 0;
+        let gY = 0;
+        let gZ = 0;
+        let gRotX = 0;
+        let gRotZ = 0;
+
+        if (b > 0) {
+          if (gesture === 'serve') {
+            // Warm forward handoff extension across the Serving Counter!
+            const reach = Math.sin(b * Math.PI);
+            gY = reach * 0.03;
+            gZ = -reach * 0.14;
+            gRotX = -reach * 0.18;
+          } else if (gesture === 'chop') {
+            // Rhythmic brisk chopping / dough pat motion!
+            const chop = Math.sin(b * Math.PI * 3);
+            gY = -Math.abs(chop) * 0.065;
+            gZ = -b * 0.04;
+            gRotX = -Math.abs(chop) * 0.32;
+          } else if (gesture === 'brew') {
+            // Portafilter twist-lock / steam valve reach!
+            const twist = Math.sin(b * Math.PI);
+            gZ = -twist * 0.08;
+            gRotZ = twist * 0.28;
+          } else if (gesture === 'wipe') {
+            // Smooth side-to-side spill wiping sweep!
+            gX = Math.sin(b * Math.PI * 2) * 0.11;
+            gY = -b * 0.05;
+            gZ = -b * 0.07;
+          } else {
+            const dip = b * 0.055;
+            gY = -dip;
+            gZ = -dip * 0.7;
+            gRotX = -dip * 2.2;
+          }
+        }
+
+        vm.handRig.position.set(swayX + gX, -swayY + gY, gZ);
+        vm.handRig.rotation.set(gRotX, 0, gRotZ);
         vm.leftHand.visible = !player.heldItem;
         vm.rightHand.position.set(
           player.heldItem ? 0.16 : 0.21,

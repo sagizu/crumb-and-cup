@@ -21,6 +21,7 @@ import {
   endDayNow,
   findDecorTargetAt,
   getActiveOrderTickets,
+  getBehindBackAlerts,
   getPlayerPrompt,
   moveYardItem,
   selectDecorItem,
@@ -38,6 +39,7 @@ import { InputManager } from '../game/input';
 import { CrumbAndCupRenderer } from '../game/renderer';
 import { clearSavedGame, loadSavedGame, persistSavedGame } from '../game/save';
 import type {
+  BehindBackAlert,
   CameraMode,
   DayDurationSeconds,
   DayMedal,
@@ -165,6 +167,9 @@ export function App() {
   const [playerPrompts, setPlayerPrompts] = useState<
     [PlayerStationPrompt | null, PlayerStationPrompt | null]
   >([null, null]);
+  const [playerAlerts, setPlayerAlerts] = useState<
+    [BehindBackAlert[], BehindBackAlert[]]
+  >([[], []]);
   const [orderBubbles, setOrderBubbles] = useState<ProjectedOrderBubble[]>([]);
   const [orderTickets, setOrderTickets] = useState<OrderTicketSnapshot[]>([]);
   const [heldKinds, setHeldKinds] = useState<[ItemKind | null, ItemKind | null]>([
@@ -286,6 +291,7 @@ export function App() {
     let hudTimer = 0;
     let wasDayEnded = stateRef.current.dayEnded;
     let lastPromptSig = '';
+    let lastAlertSig = '';
     let lastBubbleSig = '';
     let lastTicketSig = '';
     let lastHeldSig = '';
@@ -310,9 +316,38 @@ export function App() {
       }
 
       for (const sound of drainPendingSounds(state)) {
-        audioRef.current?.play(sound.kind);
+        audioRef.current?.play(sound.kind, sound.playerId);
       }
-      audioRef.current?.tickAmbient(state.dayTimeMinutes, Math.min(dt, 0.05));
+
+      // Live progress-coupled milk steaming hiss & window-facing garden acoustics!
+      const espStation = state.stations.find((s) => s.id === 'espresso');
+      const sideSteaming = Boolean(
+        espStation && espStation.steamDuration > 0 && espStation.steamProgress < 1,
+      );
+      const deckSteaming = Boolean(
+        espStation &&
+          espStation.processDuration > 0 &&
+          espStation.progress < 1 &&
+          espStation.processingOutput === 'latte_cup',
+      );
+      const steamProg = sideSteaming
+        ? (espStation?.steamProgress ?? 0)
+        : deckSteaming
+          ? (espStation?.progress ?? 0)
+          : 0;
+      audioRef.current?.tickLiveSteam(
+        (sideSteaming || deckSteaming) && !state.dayEnded,
+        steamProg,
+      );
+
+      // Facing South (+Y) toward the sunlit Serving Window opens up garden birdsong & breeze!
+      const avgSouthLook =
+        (Math.max(0, state.players[0].facingY) + Math.max(0, state.players[1].facingY)) * 0.5;
+      audioRef.current?.tickAmbient(
+        state.dayTimeMinutes,
+        Math.min(dt, 0.05),
+        state.settings.cameraMode === 'first_person' ? avgSouthLook : 0.75,
+      );
 
       renderer.render(state);
 
@@ -335,6 +370,20 @@ export function App() {
 
         // Update Digital Order Board tickets (always shown in First-Person POV for zero tunnel-vision, or in Isometric when `order_board` is owned!)
         const isFpView = state.settings.cameraMode === 'first_person' && !state.decorMode;
+
+        // Directional behind-your-back alerts per viewport in First-Person POV!
+        if (isFpView) {
+          const a1 = getBehindBackAlerts(state, 0);
+          const a2 = getBehindBackAlerts(state, 1);
+          const alertSig = `${a1.map((a) => `${a.id}:${a.direction}:${a.label}:${a.urgent ? 1 : 0}`).join(',')}|${a2.map((a) => `${a.id}:${a.direction}:${a.label}:${a.urgent ? 1 : 0}`).join(',')}`;
+          if (alertSig !== lastAlertSig) {
+            lastAlertSig = alertSig;
+            setPlayerAlerts([a1, a2]);
+          }
+        } else if (lastAlertSig !== '') {
+          lastAlertSig = '';
+          setPlayerAlerts([[], []]);
+        }
 
         // Razor-sharp HTML/CSS order bubbles (only projected in Isometric view — FP uses 3D head icons + shared Order Rail!)
         if (!isFpView) {
@@ -678,6 +727,7 @@ export function App() {
           <SplitScreenHud
             splitLayout={splitLayout}
             prompts={playerPrompts}
+            alerts={playerAlerts}
             heldItems={heldItems}
             inputModes={inputModes}
             pointerLocked={pointerLocked}
