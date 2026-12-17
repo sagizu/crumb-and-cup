@@ -177,3 +177,16 @@
 | S11-5 | `code-reviewer` | Audit audio node lifecycle/disposal, zero per-frame allocations in machine animations, and pure `engine.ts` boundary | Clean `PASS` sign-off | DONE |
 | S11-6 | `playtester` | Live First-Person Split-Screen playtest verifying live espresso brew fill, steam pitcher rise, oven baking, hand gestures, directional behind-back alerts, and 0 console/WebGL errors | Verified live screenshot & smooth gameplay | DONE |
 | S11-7 | `qa-engineer` | Run `typecheck`, `test`, `build`, push to GitHub, and confirm CI green | All tests, screenshots, and CI green | DONE |
+
+---
+
+## Sprint 12 — Studio-Grade Realistic PBR Overhaul (Equipment, Counters, Products & Atmosphere)
+**Goal:** Deliver a dramatic leap in close-up visual realism across the entire café in First-Person Split-Screen: **beveled `RoundedBoxGeometry` fluted-wood & Carrara marble counters**, **LatheGeometry + Physical glass/clearcoat sculpted 3D products** (porcelain cups with handles & rosetta latte art/crema, layered marbled iced drinks, flaky multi-lobe croissants, flour-dusted scored sourdough, detailed avocado toast), **La Marzocco-style Dual-Group Espresso Machine & Mazzer Grinder & 3D-brick Stone Oven**, **boutique café counter props** (syrup bottles, Edison pendant lights, chalkboard menu, tamper), and a **dynamic sunlit Mediterranean Sky Dome**!
+
+| ID | Agent | Task | Definition of Done | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| S12-1 | `project-manager` | Define Sprint 12 Realism Overhaul scope in `TASK_BOARD.md` | Sprint 12 tracked cleanly | DONE |
+| S12-2 | `ui-ux-artist` | Add high-res PBR textures (fluted wood, veined marble, crema, latte art, sourdough crust, marbled iced drinks, chalkboard menu, sky dome) in `textures.ts`; build dedicated `src/game/itemMeshes.ts` with `LatheGeometry`/`TubeGeometry`/`ExtrudeGeometry`/`MeshPhysicalMaterial` sculpted products; upgrade cart, counters, hero appliances, props, and Sky Dome in `renderer.ts` | Unmistakable studio-grade close-up realism at 60 FPS with leak-free GPU disposal | DONE |
+| S12-3 | `code-reviewer` | Audit `itemMeshes.ts` & `renderer.ts` GPU resource tracking/disposal, zero per-frame allocations, and 60 FPS performance | Clean `PASS` sign-off | DONE |
+| S12-4 | `playtester` | Live First-Person Split-Screen playtest capturing close-ups of Espresso Machine, Grinder, Brick Oven, Fluted Marble Counter, and sculpted Products | Zero console/WebGL errors & verified high-realism screenshots | DONE |
+| S12-5 | `qa-engineer` | Run `typecheck`, `test`, `build`, push to GitHub, and confirm CI green | All tests, screenshots, and CI green | DONE |

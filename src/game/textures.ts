@@ -245,6 +245,298 @@ export function createBrickOvenTexture(): THREE.CanvasTexture {
   return finalizeTexture(canvas, 2, 2);
 }
 
+/** Boutique vertical fluted oak slat paneling texture for modern specialty coffee counters */
+export function createFlutedWoodTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(512, 256);
+  ctx.fillStyle = '#563720';
+  ctx.fillRect(0, 0, 512, 256);
+
+  const slats = 24;
+  const sw = 512 / slats;
+  for (let i = 0; i < slats; i += 1) {
+    const x0 = i * sw;
+    const grad = ctx.createLinearGradient(x0, 0, x0 + sw, 0);
+    grad.addColorStop(0, '#6B462A');
+    grad.addColorStop(0.18, '#BA8859');
+    grad.addColorStop(0.45, '#CFA072');
+    grad.addColorStop(0.78, '#AE7B4E');
+    grad.addColorStop(0.92, '#6A4528');
+    grad.addColorStop(1, '#3D2414');
+    ctx.fillStyle = grad;
+    ctx.fillRect(x0 + 1, 0, sw - 2, 256);
+
+    // Subtle vertical wood grain streaks per slat
+    ctx.fillStyle = 'rgba(72, 42, 20, 0.12)';
+    for (let g = 0; g < 3; g += 1) {
+      const gx = x0 + 4 + ((i * 7 + g * 5) % Math.max(4, Math.floor(sw - 6)));
+      ctx.fillRect(gx, 0, 1.4, 256);
+    }
+  }
+  return finalizeTexture(canvas, 2, 1);
+}
+
+/** Matching grayscale bump map for vertical fluted oak slats */
+export function createFlutedWoodBumpTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(512, 128);
+  ctx.fillStyle = '#181818';
+  ctx.fillRect(0, 0, 512, 128);
+
+  const slats = 24;
+  const sw = 512 / slats;
+  for (let i = 0; i < slats; i += 1) {
+    const x0 = i * sw;
+    const grad = ctx.createLinearGradient(x0, 0, x0 + sw, 0);
+    grad.addColorStop(0, '#141414');
+    grad.addColorStop(0.22, '#CCCCCC');
+    grad.addColorStop(0.5, '#FFFFFF');
+    grad.addColorStop(0.78, '#C8C8C8');
+    grad.addColorStop(1, '#141414');
+    ctx.fillStyle = grad;
+    ctx.fillRect(x0 + 1, 0, sw - 2, 128);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 1);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Rich tiger-striped golden-brown espresso crema texture */
+export function createEspressoCremaTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(256, 256);
+  const grad = ctx.createRadialGradient(128, 128, 12, 128, 128, 128);
+  grad.addColorStop(0, '#9B5A2E');
+  grad.addColorStop(0.55, '#763E1C');
+  grad.addColorStop(0.88, '#4E2610');
+  grad.addColorStop(1, '#3B1B0A');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Authentic espresso crema tiger mottling swirls
+  for (let i = 0; i < 42; i += 1) {
+    const a = (i / 42) * Math.PI * 2;
+    const r = 24 + (i % 5) * 18;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(186, 120, 62, 0.28)' : 'rgba(62, 28, 10, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(
+      128 + Math.cos(a) * r,
+      128 + Math.sin(a) * r,
+      16 + (i % 7) * 2,
+      6 + (i % 4),
+      a + 0.6,
+      0,
+      Math.PI * 2,
+    );
+    ctx.fill();
+  }
+  return finalizeTexture(canvas, 1, 1);
+}
+
+/** Velvety specialty latte art rosetta & heart poured into golden crema */
+export function createLatteArtTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(256, 256);
+  const bg = ctx.createRadialGradient(128, 128, 18, 128, 128, 128);
+  bg.addColorStop(0, '#C58A56');
+  bg.addColorStop(0.7, '#A96B3A');
+  bg.addColorStop(1, '#814C24');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Creamy microfoam rosetta tulip leaves
+  ctx.fillStyle = '#FFF9F0';
+  const layers = [
+    { y: 174, rx: 52, ry: 28 },
+    { y: 138, rx: 44, ry: 24 },
+    { y: 106, rx: 34, ry: 20 },
+  ];
+  for (const l of layers) {
+    ctx.beginPath();
+    ctx.ellipse(128, l.y, l.rx, l.ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#B87B49';
+    ctx.beginPath();
+    ctx.ellipse(128, l.y - 9, l.rx * 0.72, l.ry * 0.56, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#FFF9F0';
+  }
+  // Top foam heart
+  ctx.beginPath();
+  ctx.arc(116, 78, 16, 0, Math.PI * 2);
+  ctx.arc(140, 78, 16, 0, Math.PI * 2);
+  ctx.moveTo(101, 84);
+  ctx.lineTo(128, 114);
+  ctx.lineTo(155, 84);
+  ctx.closePath();
+  ctx.fill();
+
+  // Center pull-through stem
+  ctx.strokeStyle = '#FFF9F0';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(128, 72);
+  ctx.lineTo(128, 198);
+  ctx.stroke();
+
+  return finalizeTexture(canvas, 1, 1);
+}
+
+/** Layered iced coffee or ceremonial iced matcha marbled milk swirl texture */
+export function createIcedDrinkTexture(kind: 'latte' | 'matcha'): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(256, 256);
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  if (kind === 'matcha') {
+    grad.addColorStop(0, '#4F8F3F');
+    grad.addColorStop(0.36, '#71AD57');
+    grad.addColorStop(0.68, '#DDE8CF');
+    grad.addColorStop(1, '#F8F4EA');
+  } else {
+    grad.addColorStop(0, '#5A311B');
+    grad.addColorStop(0.34, '#8C5430');
+    grad.addColorStop(0.66, '#D6B18D');
+    grad.addColorStop(1, '#F7EFE2');
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Soft swirling marble ribbons where espresso/matcha meets cold milk
+  for (let i = 0; i < 16; i += 1) {
+    ctx.strokeStyle =
+      kind === 'matcha'
+        ? i % 2 === 0
+          ? 'rgba(82, 146, 62, 0.34)'
+          : 'rgba(255, 252, 244, 0.42)'
+        : i % 2 === 0
+          ? 'rgba(104, 58, 30, 0.34)'
+          : 'rgba(255, 248, 236, 0.42)';
+    ctx.lineWidth = 8 + (i % 4) * 3;
+    ctx.beginPath();
+    const yBase = 76 + (i % 5) * 22;
+    ctx.moveTo(0, yBase);
+    ctx.bezierCurveTo(85, yBase + 28, 170, yBase - 24, 256, yBase + 8);
+    ctx.stroke();
+  }
+  return finalizeTexture(canvas, 1, 1);
+}
+
+/** Artisan flour-dusted sourdough boule crust texture with golden scored ear */
+export function createSourdoughCrustTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(256, 256);
+  const grad = ctx.createRadialGradient(128, 128, 15, 128, 128, 132);
+  grad.addColorStop(0, '#D49252');
+  grad.addColorStop(0.6, '#B87235');
+  grad.addColorStop(1, '#8C4E1F');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Rustic flour dusting speckles
+  for (let i = 0; i < 320; i += 1) {
+    const x = (i * 73) % 256;
+    const y = (i * 131) % 256;
+    ctx.fillStyle = `rgba(252, 244, 230, ${(0.08 + (i % 4) * 0.05).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(x, y, 2 + (i % 6), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Authentic baker's scored ear slash across the dome
+  ctx.strokeStyle = '#6A3614';
+  ctx.lineWidth = 10;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(64, 150);
+  ctx.quadraticCurveTo(128, 92, 192, 122);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#F0C078';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(68, 146);
+  ctx.quadraticCurveTo(128, 96, 188, 120);
+  ctx.stroke();
+
+  return finalizeTexture(canvas, 1, 1);
+}
+
+/** Cozy hand-lettered Café Chalkboard Menu mounted on the back wall */
+export function createChalkboardMenuTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(512, 320);
+  ctx.fillStyle = '#252B27';
+  ctx.fillRect(0, 0, 512, 320);
+
+  // Soft chalk dust haze
+  const haze = ctx.createRadialGradient(256, 160, 20, 256, 160, 280);
+  haze.addColorStop(0, 'rgba(255, 255, 255, 0.06)');
+  haze.addColorStop(1, 'rgba(0, 0, 0, 0.16)');
+  ctx.fillStyle = haze;
+  ctx.fillRect(0, 0, 512, 320);
+
+  // Warm chalk double border
+  ctx.strokeStyle = 'rgba(245, 232, 208, 0.52)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(16, 16, 480, 288);
+
+  ctx.fillStyle = '#F7D08A';
+  ctx.font = '700 30px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('— TODAY\'S MENU —', 256, 62);
+
+  const lines = [
+    ['Espresso · Latte', '7 / 10'],
+    ['Iced Latte · Matcha', '11 / 12'],
+    ['Warm Croissant', '8'],
+    ['Sourdough · Avo Toast', '14 / 13'],
+  ];
+  ctx.font = '600 22px "Nunito", sans-serif';
+  for (let i = 0; i < lines.length; i += 1) {
+    const y = 118 + i * 48;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#FAF3E8';
+    ctx.fillText(lines[i][0], 46, y);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#EBB96B';
+    ctx.fillText(lines[i][1], 466, y);
+  }
+
+  return finalizeTexture(canvas, 1, 1);
+}
+
+/** Sunlit Mediterranean sky dome gradient with soft drifting clouds */
+export function createSkyDomeTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(1024, 512);
+  const grad = ctx.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0, '#5A9FD8'); // crisp sunlit Mediterranean zenith blue
+  grad.addColorStop(0.32, '#8EC5EE');
+  grad.addColorStop(0.49, '#DCEEF8'); // clear airy sky near horizon
+  grad.addColorStop(0.56, '#F4EAD8'); // soft golden horizon warmth
+  grad.addColorStop(0.7, '#DFD2B8');
+  grad.addColorStop(1, '#9EB890');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 1024, 512);
+
+  // Soft sunlit cumulus clouds above the horizon
+  const clouds = [
+    [140, 195, 110, 32],
+    [390, 165, 140, 36],
+    [680, 200, 125, 30],
+    [910, 175, 115, 34],
+    [250, 225, 90, 24],
+    [790, 232, 95, 24],
+  ];
+  for (const [cx, cy, rx, ry] of clouds) {
+    const cg = ctx.createRadialGradient(cx, cy - 6, 8, cx, cy, rx);
+    cg.addColorStop(0, 'rgba(255, 252, 246, 0.82)');
+    cg.addColorStop(0.55, 'rgba(255, 247, 236, 0.42)');
+    cg.addColorStop(1, 'rgba(255, 247, 236, 0)');
+    ctx.fillStyle = cg;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  return finalizeTexture(canvas, 1, 1);
+}
+
 export function createAwningTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = createCanvas(512, 256);
   const stripes = 12;

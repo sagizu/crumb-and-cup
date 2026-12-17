@@ -12,6 +12,7 @@ export default defineConfig({
           'three-addons': [
             'three/examples/jsm/environments/RoomEnvironment.js',
             'three/examples/jsm/loaders/GLTFLoader.js',
+            'three/examples/jsm/geometries/RoundedBoxGeometry.js',
           ],
           three: ['three'],
           react: ['react', 'react-dom'],
