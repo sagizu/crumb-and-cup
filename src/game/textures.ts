@@ -129,6 +129,122 @@ export function createWoodTexture(
   return finalizeTexture(canvas, 1, 1);
 }
 
+/** Tactile grayscale height/bump map matching wood planks & fine grain for PBR relief */
+export function createWoodBumpTexture(planks = 6): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(256, 256);
+  ctx.fillStyle = '#909090';
+  ctx.fillRect(0, 0, 256, 256);
+  const plankH = 256 / planks;
+  for (let p = 0; p < planks; p += 1) {
+    const y0 = p * plankH;
+    ctx.strokeStyle = 'rgba(60, 60, 60, 0.35)';
+    ctx.lineWidth = 1.2;
+    for (let g = 0; g < 8; g += 1) {
+      const gy = y0 + 3 + g * ((plankH - 6) / 7);
+      ctx.beginPath();
+      ctx.moveTo(0, gy);
+      ctx.bezierCurveTo(
+        85,
+        gy + (((p + g) % 3) - 1) * 2.2,
+        170,
+        gy - (((p + g) % 3) - 1) * 2.2,
+        256,
+        gy,
+      );
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#242424';
+    ctx.fillRect(0, y0, 256, 2.5);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Fine horizontal brushed stainless-steel micro-grain for close-up Espresso Machine & Grinder */
+export function createBrushedMetalTexture(baseHex = '#D2D8DC'): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(256, 256);
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, 256, 256);
+
+  for (let y = 0; y < 256; y += 1) {
+    const shade = ((y * 37) % 19) - 9;
+    ctx.fillStyle =
+      shade > 0
+        ? `rgba(255, 255, 255, ${(shade * 0.012).toFixed(3)})`
+        : `rgba(40, 48, 56, ${(-shade * 0.014).toFixed(3)})`;
+    ctx.fillRect(0, y, 256, 1);
+  }
+
+  for (let i = 0; i < 180; i += 1) {
+    const x = (i * 53) % 256;
+    const y = (i * 97) % 256;
+    const w = 18 + (i % 48);
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(50,58,64,0.07)';
+    ctx.fillRect(x, y, w, 1);
+  }
+
+  return finalizeTexture(canvas, 2, 2);
+}
+
+/** Subtle warm Carrara marble veining for café countertops */
+export function createMarbleTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(256, 256);
+  ctx.fillStyle = '#F6EFE6';
+  ctx.fillRect(0, 0, 256, 256);
+
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 14; i += 1) {
+    ctx.strokeStyle =
+      i % 3 === 0 ? 'rgba(176, 162, 148, 0.22)' : 'rgba(202, 190, 176, 0.16)';
+    ctx.lineWidth = 1.2 + (i % 3) * 0.9;
+    ctx.beginPath();
+    const x0 = (i * 41) % 256;
+    const y0 = (i * 67) % 256;
+    ctx.moveTo(x0, y0);
+    ctx.bezierCurveTo(
+      x0 + 45,
+      y0 + ((i % 2 === 0 ? 1 : -1) * 28),
+      x0 + 95,
+      y0 + ((i % 2 === 0 ? -1 : 1) * 24),
+      x0 + 145,
+      y0 + 14,
+    );
+    ctx.stroke();
+  }
+
+  return finalizeTexture(canvas, 2, 1);
+}
+
+/** Artisan terracotta brick masonry texture for the close-up Stone Bakery Oven */
+export function createBrickOvenTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(256, 256);
+  ctx.fillStyle = '#B89B82';
+  ctx.fillRect(0, 0, 256, 256);
+
+  const rows = 8;
+  const cols = 4;
+  const rh = 256 / rows;
+  const cw = 256 / cols;
+  const brickPalette = ['#C86B46', '#BE5F3C', '#D27750', '#B55736', '#CB6E49'];
+
+  for (let r = 0; r < rows; r += 1) {
+    const offset = r % 2 === 0 ? 0 : cw * 0.5;
+    for (let c = -1; c <= cols; c += 1) {
+      const x = c * cw + offset + 2.5;
+      const y = r * rh + 2.5;
+      ctx.fillStyle = brickPalette[(r * 5 + c + 12) % brickPalette.length];
+      ctx.fillRect(x, y, cw - 5, rh - 5);
+      ctx.fillStyle = 'rgba(255, 224, 192, 0.14)';
+      ctx.fillRect(x, y, cw - 5, 3);
+    }
+  }
+
+  return finalizeTexture(canvas, 2, 2);
+}
+
 export function createAwningTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = createCanvas(512, 256);
   const stripes = 12;

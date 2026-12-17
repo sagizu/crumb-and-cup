@@ -47,12 +47,26 @@ function sanitizeFiniteInt(value: unknown, min: number, fallback: number): numbe
   return fallback;
 }
 
+interface DesktopBridge {
+  isDesktop?: boolean;
+  readSaveSync?: () => string | null;
+  writeSave?: (json: string) => void;
+  clearSave?: () => void;
+}
+
+function getDesktopBridge(): DesktopBridge | null {
+  if (typeof window === 'undefined') return null;
+  const bridge = (window as unknown as { crumbDesktop?: DesktopBridge }).crumbDesktop;
+  return bridge?.isDesktop ? bridge : null;
+}
+
 export function loadSavedGame(): SaveDataV1 | null {
   if (typeof window === 'undefined') return null;
 
-  // 1. Try primary SaveDataV1 payload in its own try/catch so malformed JSON still falls back cleanly
+  // 1. Try primary SaveDataV1 payload (native Desktop OS file first if running in Crumb & Cup Desktop App, then localStorage)
   try {
-    const raw = window.localStorage.getItem(SAVE_STORAGE_KEY);
+    const desktopRaw = getDesktopBridge()?.readSaveSync?.();
+    const raw = desktopRaw ?? window.localStorage.getItem(SAVE_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<SaveDataV1>;
       if (parsed && parsed.version === 1) {
@@ -160,7 +174,9 @@ export function persistSavedGame(state: GameState): void {
   if (typeof window === 'undefined') return;
   try {
     const payload = serializeSaveState(state);
-    window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
+    const serialized = JSON.stringify(payload);
+    getDesktopBridge()?.writeSave?.(serialized);
+    window.localStorage.setItem(SAVE_STORAGE_KEY, serialized);
     window.localStorage.setItem(
       SETTINGS_STORAGE_KEY,
       JSON.stringify(payload.settings),
@@ -173,6 +189,7 @@ export function persistSavedGame(state: GameState): void {
 export function clearSavedGame(): void {
   if (typeof window === 'undefined') return;
   try {
+    getDesktopBridge()?.clearSave?.();
     window.localStorage.removeItem(SAVE_STORAGE_KEY);
     window.localStorage.removeItem(SETTINGS_STORAGE_KEY);
   } catch {

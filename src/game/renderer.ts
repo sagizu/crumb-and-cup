@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { AssetRegistry } from './assets';
 import {
   CART_BOUNDS,
   DAY_END_MINUTES,
@@ -10,15 +12,19 @@ import {
 } from './config';
 import {
   createAwningTexture,
+  createBrickOvenTexture,
+  createBrushedMetalTexture,
   createGaugeDialTexture,
   createGrassTexture,
   createGravelTexture,
+  createMarbleTexture,
   createOrderBoardScreenTexture,
   createOrderBubbleTexture,
   createPoliteByeBubbleTexture,
   createProgressRingTexture,
   createSignTexture,
   createTerracottaTexture,
+  createWoodBumpTexture,
   createWoodTexture,
   type ProgressRingTexture,
 } from './textures';
@@ -67,6 +73,8 @@ interface StationRig {
   grinderBody?: THREE.Group;
   steamPitcherGroup?: THREE.Group;
   steamFoamCap?: THREE.Mesh;
+  espressoStream?: THREE.Mesh;
+  ovenDoorPivot?: THREE.Group;
   currentItemKey: string | null;
   currentDisplaySnapshot: { kind: ItemKind; warm: boolean; perfect: boolean }[];
   baseY: number;
@@ -171,6 +179,8 @@ export class CrumbAndCupRenderer {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly fpCameras: [THREE.PerspectiveCamera, THREE.PerspectiveCamera];
   private readonly fpViewmodels: [FirstPersonViewmodel, FirstPersonViewmodel];
+  private readonly assets = new AssetRegistry();
+  private readonly envRenderTarget: THREE.WebGLRenderTarget;
   private readonly bgColor = new THREE.Color('#CFE2C9');
 
   private sunLight!: THREE.DirectionalLight;
@@ -228,6 +238,8 @@ export class CrumbAndCupRenderer {
     glassMat: THREE.MeshStandardMaterial;
     umbrellaMat: THREE.MeshStandardMaterial;
     foliageMat: THREE.MeshStandardMaterial;
+    brickOvenMat: THREE.MeshStandardMaterial;
+    castIronMat: THREE.MeshStandardMaterial;
   };
 
   private ovenLight: THREE.PointLight | null = null;
@@ -258,6 +270,11 @@ export class CrumbAndCupRenderer {
     vipFloorRing: THREE.RingGeometry;
     cheek: THREE.SphereGeometry;
     smile: THREE.TorusGeometry;
+    neck: THREE.CylinderGeometry;
+    nose: THREE.SphereGeometry;
+    brow: THREE.BoxGeometry;
+    eyeGlint: THREE.SphereGeometry;
+    collar: THREE.TorusGeometry;
   };
   private readonly dogGeoms: {
     body: THREE.CapsuleGeometry;
@@ -291,6 +308,15 @@ export class CrumbAndCupRenderer {
     this.scene = new THREE.Scene();
     this.scene.background = this.bgColor;
     this.scene.fog = new THREE.Fog(this.bgColor, 48, 88);
+
+    // Real PBR HDRI Environment Reflections (brushed steel, chrome, glass, brass & porcelain shine realistically!)
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const roomEnv = new RoomEnvironment();
+    this.envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
+    roomEnv.dispose();
+    pmrem.dispose();
+    this.scene.environment = this.envRenderTarget.texture;
+    this.scene.environmentIntensity = 0.68;
 
     // Pulled back ~18% so all 3 picnic tables, side trees, green margins, and Crumb & Cup signboard fit comfortably!
     this.camera = new THREE.PerspectiveCamera(31, 16 / 10, 0.5, 160);
@@ -364,6 +390,11 @@ export class CrumbAndCupRenderer {
       vipFloorRing: this.trackGeom(new THREE.RingGeometry(0.46, 0.58, 24)),
       cheek: this.trackGeom(new THREE.SphereGeometry(0.052, 8, 8)),
       smile: this.trackGeom(new THREE.TorusGeometry(0.075, 0.016, 6, 12, Math.PI)),
+      neck: this.trackGeom(new THREE.CylinderGeometry(0.11, 0.13, 0.16, 12)),
+      nose: this.trackGeom(new THREE.SphereGeometry(0.036, 8, 8)),
+      brow: this.trackGeom(new THREE.BoxGeometry(0.095, 0.02, 0.02)),
+      eyeGlint: this.trackGeom(new THREE.SphereGeometry(0.015, 6, 6)),
+      collar: this.trackGeom(new THREE.TorusGeometry(0.24, 0.045, 8, 16)),
     };
 
     this.dogGeoms = {
@@ -395,6 +426,8 @@ export class CrumbAndCupRenderer {
     this.buildStations(initialState.stations);
     this.buildPlayers(initialState.players);
     this.buildParticlePool();
+    // Load any optional external `.glb` hero assets registered in `public/models/manifest.json`
+    void this.assets.loadManifest();
   }
 
   private trackTex<T extends THREE.Texture>(tex: T): T {
@@ -500,6 +533,8 @@ export class CrumbAndCupRenderer {
 
   private createFirstPersonViewmodel(player: PlayerState): FirstPersonViewmodel {
     const vmScene = new THREE.Scene();
+    vmScene.environment = this.envRenderTarget.texture;
+    vmScene.environmentIntensity = 0.72;
     const vmCamera = new THREE.PerspectiveCamera(54, 8 / 10, 0.05, 10);
     vmCamera.position.set(0, 0, 0);
 
@@ -514,31 +549,68 @@ export class CrumbAndCupRenderer {
       new THREE.MeshStandardMaterial({ color: player.apronColor, roughness: 0.72 }),
     );
 
+    const fingerGeom = this.trackGeom(new THREE.CapsuleGeometry(0.011, 0.038, 5, 8));
+    const thumbGeom = this.trackGeom(new THREE.CapsuleGeometry(0.013, 0.032, 5, 8));
+
     const buildHand = (side: -1 | 1): THREE.Group => {
       const g = new THREE.Group();
+      // Rolled linen forearm sleeve
       const sleeve = new THREE.Mesh(
-        this.trackGeom(new THREE.CylinderGeometry(0.052, 0.064, 0.28, 12)),
+        this.trackGeom(new THREE.CylinderGeometry(0.048, 0.062, 0.28, 14)),
         this.itemMaterials.shirtCream,
       );
-      sleeve.rotation.x = Math.PI * 0.46;
-      sleeve.position.set(0, -0.02, 0.14);
+      sleeve.rotation.x = Math.PI * 0.47;
+      sleeve.position.set(0, -0.022, 0.145);
       g.add(sleeve);
 
+      // Colored canvas barista cuff
       const cuff = new THREE.Mesh(
-        this.trackGeom(new THREE.CylinderGeometry(0.056, 0.056, 0.045, 12)),
+        this.trackGeom(new THREE.CylinderGeometry(0.051, 0.052, 0.042, 14)),
         cuffMat,
       );
-      cuff.rotation.x = Math.PI * 0.46;
-      cuff.position.set(0, -0.005, 0.02);
+      cuff.rotation.x = Math.PI * 0.47;
+      cuff.position.set(0, -0.008, 0.022);
       g.add(cuff);
 
-      const palm = new THREE.Mesh(
-        this.trackGeom(new THREE.SphereGeometry(0.054, 12, 10)),
+      // Tapered wrist
+      const wrist = new THREE.Mesh(
+        this.trackGeom(new THREE.CylinderGeometry(0.034, 0.04, 0.055, 12)),
         this.itemMaterials.skinWarm,
       );
-      palm.scale.set(1.05, 0.78, 1.2);
-      palm.position.set(0, 0, -0.05);
+      wrist.rotation.x = Math.PI * 0.48;
+      wrist.position.set(0, -0.004, -0.022);
+      g.add(wrist);
+
+      // Anatomically flattened sculpted palm
+      const palm = new THREE.Mesh(
+        this.trackGeom(new THREE.BoxGeometry(0.082, 0.032, 0.084)),
+        this.itemMaterials.skinWarm,
+      );
+      palm.position.set(0, -0.004, -0.072);
+      palm.rotation.z = side * 0.14;
       g.add(palm);
+
+      // 4 articulated curved fingers (index -> pinky)
+      const fingerOffsets: [number, number, number][] = [
+        [-0.03 * side, 0.006, 0.96],
+        [-0.01 * side, 0.008, 1.06],
+        [0.012 * side, 0.006, 1.0],
+        [0.032 * side, 0.002, 0.82],
+      ];
+      for (const [fx, fy, fScale] of fingerOffsets) {
+        const finger = new THREE.Mesh(fingerGeom, this.itemMaterials.skinWarm);
+        finger.position.set(fx, fy - 0.004, -0.125 - fScale * 0.012);
+        finger.rotation.x = Math.PI * 0.36;
+        finger.scale.set(1, fScale, 1);
+        g.add(finger);
+      }
+
+      // Opposable angled thumb
+      const thumb = new THREE.Mesh(thumbGeom, this.itemMaterials.skinWarm);
+      thumb.position.set(-0.048 * side, 0.005, -0.082);
+      thumb.rotation.x = Math.PI * 0.38;
+      thumb.rotation.z = side * 0.58;
+      g.add(thumb);
 
       g.position.set(side * 0.21, -0.22, -0.46);
       g.rotation.y = side * -0.18;
@@ -1157,36 +1229,69 @@ export class CrumbAndCupRenderer {
   private buildStations(stations: readonly StationState[]): void {
     const oakTex = this.trackTex(createWoodTexture('#CC9D6D', '#A37447', 5));
     const darkOakTex = this.trackTex(createWoodTexture('#9C6E45', '#744E2D', 4));
+    const woodBumpTex = this.trackTex(createWoodBumpTexture(5));
+    const brushedMetalTex = this.trackTex(createBrushedMetalTexture('#D5DCE0'));
+    const marbleTex = this.trackTex(createMarbleTexture());
+    const brickOvenTex = this.trackTex(createBrickOvenTexture());
     const clayTex = this.trackTex(createTerracottaTexture());
     const umbrellaTex = this.trackTex(createAwningTexture());
 
     this.stationSharedMats = {
-      oakMat: this.trackMat(new THREE.MeshStandardMaterial({ map: oakTex, roughness: 0.74 })),
+      oakMat: this.trackMat(
+        new THREE.MeshStandardMaterial({
+          map: oakTex,
+          bumpMap: woodBumpTex,
+          bumpScale: 0.032,
+          roughness: 0.68,
+        }),
+      ),
       darkOakMat: this.trackMat(
-        new THREE.MeshStandardMaterial({ map: darkOakTex, roughness: 0.78 }),
+        new THREE.MeshStandardMaterial({
+          map: darkOakTex,
+          bumpMap: woodBumpTex,
+          bumpScale: 0.036,
+          roughness: 0.72,
+        }),
       ),
       creamMat: this.trackMat(
-        new THREE.MeshStandardMaterial({ color: '#FAF3E8', roughness: 0.6 }),
+        new THREE.MeshStandardMaterial({ color: '#FAF3E8', roughness: 0.52 }),
       ),
       marbleMat: this.trackMat(
-        new THREE.MeshStandardMaterial({ color: '#FDF9F2', roughness: 0.32 }),
+        new THREE.MeshStandardMaterial({
+          map: marbleTex,
+          roughness: 0.24,
+          metalness: 0.04,
+          envMapIntensity: 0.92,
+        }),
       ),
       terracottaMat: this.trackMat(
-        new THREE.MeshStandardMaterial({ map: clayTex, roughness: 0.76 }),
+        new THREE.MeshStandardMaterial({ map: clayTex, roughness: 0.72 }),
       ),
       chromeMat: this.trackMat(
-        new THREE.MeshStandardMaterial({ color: '#D8E0E2', metalness: 0.65, roughness: 0.25 }),
+        new THREE.MeshStandardMaterial({
+          map: brushedMetalTex,
+          color: '#E0E7EB',
+          metalness: 0.88,
+          roughness: 0.2,
+          envMapIntensity: 1.35,
+        }),
       ),
       brassMat: this.trackMat(
-        new THREE.MeshStandardMaterial({ color: '#D4A55A', metalness: 0.55, roughness: 0.32 }),
+        new THREE.MeshStandardMaterial({
+          color: '#DDA958',
+          metalness: 0.82,
+          roughness: 0.25,
+          envMapIntensity: 1.3,
+        }),
       ),
       glassMat: this.trackMat(
         new THREE.MeshStandardMaterial({
           color: '#ECF9FA',
           transparent: true,
-          opacity: 0.2,
-          roughness: 0.08,
-          metalness: 0.15,
+          opacity: 0.22,
+          roughness: 0.06,
+          metalness: 0.18,
+          envMapIntensity: 1.4,
           depthWrite: false,
         }),
       ),
@@ -1199,6 +1304,22 @@ export class CrumbAndCupRenderer {
       ),
       foliageMat: this.trackMat(
         new THREE.MeshStandardMaterial({ color: '#6E9B5D', roughness: 0.85 }),
+      ),
+      brickOvenMat: this.trackMat(
+        new THREE.MeshStandardMaterial({
+          map: brickOvenTex,
+          bumpMap: brickOvenTex,
+          bumpScale: 0.045,
+          roughness: 0.82,
+        }),
+      ),
+      castIronMat: this.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: '#2B2725',
+          metalness: 0.72,
+          roughness: 0.44,
+          envMapIntensity: 1.0,
+        }),
       ),
     };
 
@@ -1219,6 +1340,8 @@ export class CrumbAndCupRenderer {
       glassMat,
       umbrellaMat,
       foliageMat,
+      brickOvenMat,
+      castIronMat,
     } = this.stationSharedMats;
 
     const progressCapable = new Set([
@@ -1287,6 +1410,8 @@ export class CrumbAndCupRenderer {
     let grinderBody: THREE.Group | undefined;
     let steamPitcherGroup: THREE.Group | undefined;
     let steamFoamCap: THREE.Mesh | undefined;
+    let espressoStream: THREE.Mesh | undefined;
+    let ovenDoorPivot: THREE.Group | undefined;
 
     const addCabinet = (h = 1.0, topMat: THREE.Material = marbleMat) => {
       const body = new THREE.Mesh(
@@ -1453,26 +1578,73 @@ export class CrumbAndCupRenderer {
           dripTray.receiveShadow = true;
           root.add(dripTray);
 
-          // Dual chrome groupheads with angled black-handled portafilters!
-          const handleMat = ownMat(
-            new THREE.MeshStandardMaterial({ color: '#2B201A', roughness: 0.5 }),
+          // Dark recessed slotted grate on top of stainless drip tray
+          for (let slot = -4; slot <= 4; slot += 1) {
+            const grateBar = new THREE.Mesh(
+              ownGeom(new THREE.BoxGeometry(0.14, 0.015, 0.36)),
+              castIronMat,
+            );
+            grateBar.position.set(bodyLeft + slot * 0.22, 1.155, 0.42);
+            root.add(grateBar);
+          }
+
+          // Glowing amber ready LED indicator on machine fascia
+          const powerLed = new THREE.Mesh(
+            ownGeom(new THREE.SphereGeometry(0.032, 8, 8)),
+            ownMat(
+              new THREE.MeshStandardMaterial({
+                color: '#FFCE6B',
+                emissive: '#FF9E2C',
+                emissiveIntensity: 1.8,
+              }),
+            ),
           );
+          powerLed.position.set(bodyLeft, 1.78, 0.34);
+          root.add(powerLed);
+
+          // Dual chrome E61 groupheads with twin spouts & walnut-handled portafilters!
           for (const gx of [bodyLeft - 0.58, bodyLeft + 0.58]) {
             const groupHead = new THREE.Mesh(
-              ownGeom(new THREE.CylinderGeometry(0.16, 0.15, 0.2, 12)),
+              ownGeom(new THREE.CylinderGeometry(0.17, 0.15, 0.22, 16)),
               chromeMat,
             );
-            groupHead.position.set(gx, 1.5, 0.4);
+            groupHead.position.set(gx, 1.52, 0.4);
             root.add(groupHead);
 
+            // Chrome twin extraction spouts under basket
+            for (const spx of [-0.045, 0.045]) {
+              const spout = new THREE.Mesh(
+                ownGeom(new THREE.CylinderGeometry(0.018, 0.014, 0.08, 8)),
+                chromeMat,
+              );
+              spout.position.set(gx + spx, 1.38, 0.4);
+              root.add(spout);
+            }
+
             const handle = new THREE.Mesh(
-              ownGeom(new THREE.CylinderGeometry(0.045, 0.055, 0.38, 8)),
-              handleMat,
+              ownGeom(new THREE.CylinderGeometry(0.042, 0.056, 0.38, 10)),
+              darkOakMat,
             );
             handle.rotation.x = Math.PI * 0.42;
             handle.position.set(gx, 1.44, 0.62);
             root.add(handle);
           }
+
+          // Animated golden-crema espresso extraction stream (visible while brewing!)
+          espressoStream = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.022, 0.016, 0.26, 8)),
+            ownMat(
+              new THREE.MeshStandardMaterial({
+                color: '#7A4322',
+                emissive: '#4D250E',
+                emissiveIntensity: 0.35,
+                roughness: 0.18,
+              }),
+            ),
+          );
+          espressoStream.position.set(bodyLeft - 0.58, 1.26, 0.4);
+          espressoStream.visible = false;
+          root.add(espressoStream);
 
           // INTEGRATED RIGHT-SIDE CHROME STEAM WAND & STAINLESS MILK PITCHER!
           const wandPipe = new THREE.Mesh(
@@ -1636,47 +1808,179 @@ export class CrumbAndCupRenderer {
         }
 
         case 'stone_oven': {
+          // Real Artisan Terracotta Brick Bakery Oven: masonry dome, cast-iron arched mouth, recessed glowing embers, hinged glass-and-brass door, dial thermometer & wooden baker's peel!
           addCabinet(0.88, darkOakMat);
+
+          // Stone hearth plinth
+          const plinth = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(sw * 0.94, 0.12, sd * 0.94)),
+            marbleMat,
+          );
+          plinth.position.set(0, 0.96, 0);
+          plinth.receiveShadow = true;
+          root.add(plinth);
+
+          // Curved artisan brick masonry dome
           const dome = new THREE.Mesh(
             ownGeom(
-              new THREE.SphereGeometry(1.05, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.58),
+              new THREE.SphereGeometry(1.06, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.58),
             ),
-            terracottaMat,
+            brickOvenMat,
           );
-          dome.scale.set(1.08, 0.92, 0.85);
-          dome.position.set(0, 0.92, -0.05);
+          dome.scale.set(1.08, 0.92, 0.86);
+          dome.position.set(0, 0.98, -0.08);
           dome.castShadow = true;
           dome.receiveShadow = true;
           root.add(dome);
 
-          const hearth = new THREE.Mesh(
-            ownGeom(new THREE.BoxGeometry(0.95, 0.46, 0.25)),
+          // Cast-iron arched oven fascia frame
+          const archFrame = new THREE.Mesh(
+            ownGeom(new THREE.TorusGeometry(0.46, 0.075, 10, 18, Math.PI)),
+            castIronMat,
+          );
+          archFrame.position.set(0, 1.12, 0.72);
+          root.add(archFrame);
+
+          for (const px of [-0.46, 0.46]) {
+            const pillar = new THREE.Mesh(
+              ownGeom(new THREE.BoxGeometry(0.14, 0.36, 0.16)),
+              castIronMat,
+            );
+            pillar.position.set(px, 1.16, 0.71);
+            root.add(pillar);
+          }
+
+          // Recessed dark firebox mouth + glowing red-orange embers cleanly visible in front of the brick dome!
+          const firebox = new THREE.Mesh(
+            ownGeom(new THREE.CircleGeometry(0.43, 18, 0, Math.PI)),
             ownMat(
               new THREE.MeshStandardMaterial({
-                color: '#FF9A3C',
-                emissive: '#FF7B24',
-                emissiveIntensity: 1.65,
-                roughness: 0.4,
+                color: '#22110B',
+                emissive: '#8A3310',
+                emissiveIntensity: 0.85,
+                roughness: 0.9,
               }),
             ),
           );
-          hearth.position.set(0, 1.18, 0.66);
-          root.add(hearth);
+          firebox.position.set(0, 1.12, 0.74);
+          root.add(firebox);
 
-          const chimney = new THREE.Mesh(
-            ownGeom(new THREE.CylinderGeometry(0.16, 0.2, 0.85, 10)),
-            darkOakMat,
+          const fireboxLower = new THREE.Mesh(
+            ownGeom(new THREE.PlaneGeometry(0.86, 0.14)),
+            ownMat(
+              new THREE.MeshStandardMaterial({
+                color: '#22110B',
+                emissive: '#9E3C12',
+                emissiveIntensity: 0.95,
+                roughness: 0.9,
+              }),
+            ),
           );
-          chimney.position.set(0, 2.02, -0.2);
+          fireboxLower.position.set(0, 1.06, 0.742);
+          root.add(fireboxLower);
+
+          const emberMat = ownMat(
+            new THREE.MeshStandardMaterial({
+              color: '#FF9A3C',
+              emissive: '#FF6A1A',
+              emissiveIntensity: 2.3,
+              roughness: 0.45,
+            }),
+          );
+          for (const [ex, ez, er] of [
+            [-0.2, 0.75, 0.085],
+            [0, 0.76, 0.105],
+            [0.2, 0.75, 0.08],
+          ]) {
+            const ember = new THREE.Mesh(ownGeom(new THREE.DodecahedronGeometry(er, 0)), emberMat);
+            ember.scale.set(1.2, 0.5, 0.6);
+            ember.position.set(ex, 1.05, ez);
+            root.add(ember);
+          }
+
+          // Hinged glass & cast-iron oven door (swings open when baked pastries are ready!)
+          ovenDoorPivot = new THREE.Group();
+          ovenDoorPivot.position.set(-0.44, 1.24, 0.78);
+          const doorGlass = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(0.84, 0.44, 0.03)),
+            glassMat,
+          );
+          doorGlass.position.set(0.42, 0, 0);
+          ovenDoorPivot.add(doorGlass);
+
+          const doorTopRail = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(0.88, 0.05, 0.05)),
+            castIronMat,
+          );
+          doorTopRail.position.set(0.42, 0.22, 0);
+          ovenDoorPivot.add(doorTopRail);
+
+          const doorBottomRail = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(0.88, 0.05, 0.05)),
+            castIronMat,
+          );
+          doorBottomRail.position.set(0.42, -0.22, 0);
+          ovenDoorPivot.add(doorBottomRail);
+
+          const doorHandle = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.024, 0.024, 0.24, 8)),
+            brassMat,
+          );
+          doorHandle.position.set(0.76, 0, 0.06);
+          ovenDoorPivot.add(doorHandle);
+          root.add(ovenDoorPivot);
+
+          // Brushed brass oven temperature gauge mounted above the arch
+          const tempGauge = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.11, 0.11, 0.05, 14)),
+            [
+              brassMat,
+              ownMat(new THREE.MeshStandardMaterial({ map: this.gaugeDialTex, roughness: 0.35 })),
+              brassMat,
+            ],
+          );
+          tempGauge.rotation.x = Math.PI * 0.5;
+          tempGauge.position.set(0, 1.72, 0.68);
+          root.add(tempGauge);
+
+          // Cast-iron chimney flue + brass damper collar
+          const chimney = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.15, 0.19, 0.9, 14)),
+            castIronMat,
+          );
+          chimney.position.set(0, 2.08, -0.22);
           chimney.castShadow = true;
           root.add(chimney);
+
+          const flueCollar = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.21, 0.22, 0.08, 14)),
+            brassMat,
+          );
+          flueCollar.position.set(0, 1.78, -0.22);
+          root.add(flueCollar);
+
+          // Wooden baker's peel resting neatly beside the oven
+          const peelHandle = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.025, 0.025, 0.92, 8)),
+            oakMat,
+          );
+          peelHandle.position.set(1.06, 1.38, 0.18);
+          peelHandle.rotation.z = 0.12;
+          root.add(peelHandle);
+          const peelPaddle = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(0.32, 0.03, 0.36)),
+            oakMat,
+          );
+          peelPaddle.position.set(1.0, 1.04, 0.2);
+          peelPaddle.rotation.z = 0.12;
+          root.add(peelPaddle);
 
           const ovenLight = new THREE.PointLight('#FF9838', 2.4, 6.2, 1.6);
           ovenLight.position.set(0, 1.35, 1.05);
           root.add(ovenLight);
           this.ovenLight = ovenLight;
 
-          itemAnchor.position.set(0, 1.1, 0.92);
+          itemAnchor.position.set(0, 1.08, 0.88);
           break;
         }
 
@@ -2271,6 +2575,8 @@ export class CrumbAndCupRenderer {
         grinderBody,
         steamPitcherGroup,
         steamFoamCap,
+        espressoStream,
+        ovenDoorPivot,
         currentItemKey: null,
         currentDisplaySnapshot: [],
         baseY,
@@ -2726,18 +3032,43 @@ export class CrumbAndCupRenderer {
 
     const head = new THREE.Mesh(this.customerGeoms.head, skinMat);
     head.position.y = 1.09;
+    head.scale.set(0.95, 1.05, 0.98);
     head.castShadow = true;
     bodyGroup.add(head);
 
+    const neck = new THREE.Mesh(this.customerGeoms.neck, skinMat);
+    neck.position.set(0, 0.82, 0);
+    bodyGroup.add(neck);
+
+    const shirtCollar = new THREE.Mesh(this.customerGeoms.collar, this.itemMaterials.shirtCream);
+    shirtCollar.rotation.x = Math.PI * 0.5;
+    shirtCollar.position.set(0, 0.78, 0.01);
+    bodyGroup.add(shirtCollar);
+
     const hair = new THREE.Mesh(this.customerGeoms.hair, hairMat);
-    hair.position.set(0, 1.13, -0.02);
+    hair.position.set(0, 1.14, -0.02);
     hair.castShadow = true;
     bodyGroup.add(hair);
 
-    for (const ex of [-0.12, 0.12]) {
+    const nose = new THREE.Mesh(this.customerGeoms.nose, skinMat);
+    nose.position.set(0, 1.07, 0.33);
+    nose.scale.set(0.85, 1.0, 1.2);
+    bodyGroup.add(nose);
+
+    for (const ex of [-0.115, 0.115]) {
       const eye = new THREE.Mesh(this.customerGeoms.eye, this.itemMaterials.eye);
       eye.position.set(ex, 1.11, 0.31);
       bodyGroup.add(eye);
+
+      // Specular white eye catchlight makes characters immediately feel alive!
+      const glint = new THREE.Mesh(this.customerGeoms.eyeGlint, this.itemMaterials.ceramic);
+      glint.position.set(ex + 0.014, 1.124, 0.344);
+      bodyGroup.add(glint);
+
+      const brow = new THREE.Mesh(this.customerGeoms.brow, hairMat);
+      brow.position.set(ex, 1.18, 0.31);
+      brow.rotation.z = ex < 0 ? 0.08 : -0.08;
+      bodyGroup.add(brow);
 
       const cheek = new THREE.Mesh(this.customerGeoms.cheek, this.itemMaterials.cheek);
       cheek.position.set(ex * 1.48, 1.03, 0.28);
@@ -2873,18 +3204,43 @@ export class CrumbAndCupRenderer {
 
     const head = new THREE.Mesh(this.customerGeoms.head, skinMat);
     head.position.y = 1.09;
+    head.scale.set(0.95, 1.05, 0.98);
     head.castShadow = true;
     bodyGroup.add(head);
 
+    const neck = new THREE.Mesh(this.customerGeoms.neck, skinMat);
+    neck.position.set(0, 0.82, 0);
+    bodyGroup.add(neck);
+
+    const shirtCollar = new THREE.Mesh(this.customerGeoms.collar, this.itemMaterials.shirtCream);
+    shirtCollar.rotation.x = Math.PI * 0.5;
+    shirtCollar.position.set(0, 0.78, 0.01);
+    bodyGroup.add(shirtCollar);
+
     const hair = new THREE.Mesh(this.customerGeoms.hair, hairMat);
-    hair.position.set(0, 1.13, -0.02);
+    hair.position.set(0, 1.14, -0.02);
     hair.castShadow = true;
     bodyGroup.add(hair);
 
-    for (const ex of [-0.12, 0.12]) {
+    const nose = new THREE.Mesh(this.customerGeoms.nose, skinMat);
+    nose.position.set(0, 1.07, 0.33);
+    nose.scale.set(0.85, 1.0, 1.2);
+    bodyGroup.add(nose);
+
+    for (const ex of [-0.115, 0.115]) {
       const eye = new THREE.Mesh(this.customerGeoms.eye, this.itemMaterials.eye);
       eye.position.set(ex, 1.11, 0.31);
       bodyGroup.add(eye);
+
+      // Specular white eye catchlight makes characters immediately feel alive!
+      const glint = new THREE.Mesh(this.customerGeoms.eyeGlint, this.itemMaterials.ceramic);
+      glint.position.set(ex + 0.014, 1.124, 0.344);
+      bodyGroup.add(glint);
+
+      const brow = new THREE.Mesh(this.customerGeoms.brow, hairMat);
+      brow.position.set(ex, 1.18, 0.31);
+      brow.rotation.z = ex < 0 ? 0.08 : -0.08;
+      bodyGroup.add(brow);
 
       const cheek = new THREE.Mesh(this.customerGeoms.cheek, this.itemMaterials.cheek);
       cheek.position.set(ex * 1.48, 1.03, 0.28);
@@ -3803,6 +4159,26 @@ export class CrumbAndCupRenderer {
       if (rig.steamFoamCap) {
         rig.steamFoamCap.visible = station.steamReady;
       }
+      if (rig.espressoStream) {
+        const brewing =
+          station.processDuration > 0 &&
+          station.progress < 1 &&
+          station.processingOutput === 'espresso_cup';
+        rig.espressoStream.visible = brewing;
+        if (brewing) {
+          rig.espressoStream.scale.set(
+            0.92 + Math.sin(t * 28) * 0.12,
+            1,
+            0.92 + Math.cos(t * 28) * 0.12,
+          );
+        }
+      }
+      if (rig.ovenDoorPivot) {
+        // Swing glass oven door gently open when fresh baked goods are waiting, shut tightly while baking!
+        const targetAngle = station.item ? -1.15 : 0;
+        rig.ovenDoorPivot.rotation.y +=
+          (targetAngle - rig.ovenDoorPivot.rotation.y) * 0.14;
+      }
 
       if (rig.flowersGroup) {
         rig.flowersGroup.visible = station.isActive;
@@ -4272,6 +4648,8 @@ export class CrumbAndCupRenderer {
     for (const id of [...this.propRigs.keys()]) {
       this.removePropRig(id);
     }
+    this.assets.dispose();
+    this.envRenderTarget.dispose();
     for (const tex of this.textures) tex.dispose();
     for (const mat of this.materials) mat.dispose();
     for (const geom of this.geometries) geom.dispose();

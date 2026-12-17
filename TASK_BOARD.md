@@ -148,3 +148,17 @@
 | S9-4 | `code-reviewer` | Audit dual-camera GPU budget, viewmodel disposal, pure `engine.ts` boundary, and control ergonomics | Clean `PASS` sign-off | DONE |
 | S9-5 | `playtester` | Live browser playtest in First-Person Split-Screen (`1280×680`), testing P1/P2 split viewports, 180° flip, crafting, customer sightlines, Isometric toggle, and Top/Bottom split toggle | Zero console/WebGL errors & verified screenshots | DONE |
 | S9-6 | `qa-engineer` | Run `typecheck`, `test`, `build`, push to GitHub, and confirm CI green | All tests, screenshots, and CI green | DONE |
+
+---
+
+## Sprint 10 — Phase A: Standalone Desktop App + PBR/HDRI Lighting + `.glb` Asset Pipeline + Realistic Close-Up Hero Polish (Milestone 10)
+**Goal:** Elevate Crumb & Cup into a standalone Windows Desktop App (`npm run desktop` / `Launch Crumb & Cup.bat` with isolated AppData profile & F11 fullscreen, signed Microsoft Edge `--app` runtime passing Windows WDAC!) and take a major realism leap in First-Person Split-Screen: **HDRI `RoomEnvironment` PBR reflections**, **procedural brushed-metal / veined marble / wood-bump / artisan brick-oven textures**, a production-ready **`GLTFLoader` `.glb` Asset Registry** (`public/models/manifest.json`), **articulated 5-finger First-Person barista hands**, **upgraded realistic Stone Brick Oven (with animated hinged glass door & glowing embers) & Dual-Group Espresso Machine (with live brewing stream)**, and **expressive human character silhouettes (neck, collar, nose, brows, specular eye catchlights)**.
+
+| ID | Agent | Task | Definition of Done | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| S10-1 | `project-manager` | Define Sprint 10 Phase A scope in `TASK_BOARD.md` | Sprint 10 tracked cleanly | DONE |
+| S10-2 | `game-developer` | Add `src/game/assets.ts` (`AssetRegistry` + `GLTFLoader`), `vite.config.ts` `base: './'`, standalone Desktop App launcher (`scripts/launch-desktop.mjs`, `Launch Crumb & Cup.bat`, `public/manifest.webmanifest`, `public/icon.svg`), and Desktop save bridge in `src/game/save.ts` | Standalone Desktop process runs cleanly with isolated AppData profile & zero 404 console spam | DONE |
+| S10-3 | `ui-ux-artist` | Add `PMREMGenerator` + `RoomEnvironment` HDRI reflections, brushed metal / marble / wood-bump / brick-oven PBR textures (`textures.ts`), articulated 5-finger POV barista hands, upgraded Brick Stone Oven (hinged glass door + embers + thermometer + peel), upgraded Espresso Machine (grate, walnut portafilters, live brew stream), and realistic character facial/neck/collar detail | Noticeable leap in close-up realism at 60 FPS with leak-free GPU disposal | DONE |
+| S10-4 | `code-reviewer` | Audit `assets.ts`, `renderer.ts` HDRI/PBR disposal, Desktop launcher path confinement & error handling, and 60 FPS hygiene | Clean `PASS` sign-off | DONE |
+| S10-5 | `playtester` | Live playtest verifying close-up Brick Oven, Espresso Machine, articulated 5-finger POV hands, realistic smiling customers, HDRI reflections, and 0 console/WebGL/404 errors | Verified live screenshot with zero regressions | DONE |
+| S10-6 | `qa-engineer` | Verify `typecheck`, `test`, `build`, push to GitHub, and confirm CI green | All tests, screenshots, and CI green | DONE |
