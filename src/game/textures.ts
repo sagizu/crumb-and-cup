@@ -659,41 +659,311 @@ export function createIcedDrinkTexture(kind: 'latte' | 'matcha'): THREE.CanvasTe
   return finalizeTexture(canvas, 1, 1);
 }
 
-/** Artisan flour-dusted sourdough boule crust texture with golden scored ear */
+/** Artisan caramelized sourdough boule crust texture mapped to LatheGeometry UVs (bottom -> dome crown) */
 export function createSourdoughCrustTexture(): THREE.CanvasTexture {
-  const [canvas, ctx] = createCanvas(256, 256);
-  const grad = ctx.createRadialGradient(128, 128, 15, 128, 128, 132);
-  grad.addColorStop(0, '#D49252');
-  grad.addColorStop(0.6, '#B87235');
-  grad.addColorStop(1, '#8C4E1F');
+  const [canvas, ctx] = createCanvas(512, 512);
+  // Vertical gradient matches LatheGeometry V: top of canvas (y=0) = dome crown, bottom (y=512) = hearth base
+  const grad = ctx.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0.0, '#7D3B14'); // deep caramelized mahogany crown
+  grad.addColorStop(0.22, '#A45520'); // rich chestnut crust
+  grad.addColorStop(0.55, '#C17635'); // warm golden-amber baked flanks
+  grad.addColorStop(0.84, '#A86228'); // toasted lower crust
+  grad.addColorStop(1.0, '#6A3818'); // dark hearth-baked base
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillRect(0, 0, 512, 512);
 
-  // Rustic flour dusting speckles
-  for (let i = 0; i < 320; i += 1) {
-    const x = (i * 73) % 256;
-    const y = (i * 131) % 256;
-    ctx.fillStyle = `rgba(252, 244, 230, ${(0.08 + (i % 4) * 0.05).toFixed(2)})`;
+  // Subtle oven-baked blister bubbles & caramelized maillard speckling
+  for (let i = 0; i < 650; i += 1) {
+    const x = (i * 89) % 512;
+    const y = (i * 157) % 512;
+    const r = 1.5 + (i % 5);
+    ctx.fillStyle =
+      i % 3 === 0
+        ? 'rgba(72, 30, 8, 0.24)'
+        : i % 3 === 1
+          ? 'rgba(224, 152, 78, 0.2)'
+          : 'rgba(116, 54, 18, 0.18)';
     ctx.beginPath();
-    ctx.arc(x, y, 2 + (i % 6), 0, Math.PI * 2);
+    ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Authentic baker's scored ear slash across the dome
-  ctx.strokeStyle = '#6A3614';
-  ctx.lineWidth = 10;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(64, 150);
-  ctx.quadraticCurveTo(128, 92, 192, 122);
-  ctx.stroke();
+  // Delicate horizontal banneton proofing-basket flour rings ONLY along the upper-mid flanks (never burying the bread!)
+  for (let ring = 0; ring < 5; ring += 1) {
+    const ry = 135 + ring * 44;
+    ctx.strokeStyle = `rgba(246, 235, 214, ${(0.24 - ring * 0.025).toFixed(3)})`;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(0, ry);
+    for (let x = 0; x <= 512; x += 32) {
+      ctx.lineTo(x, ry + Math.sin(x * 0.05 + ring) * 2.5);
+    }
+    ctx.stroke();
+  }
 
-  ctx.strokeStyle = '#F0C078';
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.moveTo(68, 146);
-  ctx.quadraticCurveTo(128, 96, 188, 120);
-  ctx.stroke();
+  return finalizeTexture(canvas, 1, 1);
+}
+
+/** Tactile blistered sourdough crust bump map */
+export function createSourdoughBumpTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(256, 256);
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 420; i += 1) {
+    const x = (i * 67) % 256;
+    const y = (i * 131) % 256;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(220,220,220,0.3)' : 'rgba(40,40,40,0.28)';
+    ctx.beginPath();
+    ctx.arc(x, y, 1.8 + (i % 4), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Densely packed glossy roasted Arabica coffee beans texture (true-scale beans with center clefts!) */
+export function createCoffeeBeansTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(256, 256);
+  ctx.fillStyle = '#24130A';
+  ctx.fillRect(0, 0, 256, 256);
+
+  const tones = ['#3E2112', '#4D2B18', '#331A0D', '#5B341E', '#452614'];
+  for (let i = 0; i < 240; i += 1) {
+    const x = (i * 47 + (i % 7) * 11) % 256;
+    const y = (i * 83 + (i % 5) * 13) % 256;
+    const rot = ((i * 37) % 314) / 100;
+    const rx = 5.5 + (i % 3) * 0.9;
+    const ry = 3.8 + (i % 2) * 0.7;
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    // Bean body
+    ctx.fillStyle = tones[i % tones.length];
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Subtle dark center cleft seam
+    ctx.strokeStyle = '#1B0C05';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-rx * 0.75, 0);
+    ctx.quadraticCurveTo(0, 1.3, rx * 0.75, 0);
+    ctx.stroke();
+    // Warm roasted oil specular glint
+    ctx.fillStyle = 'rgba(210, 155, 110, 0.22)';
+    ctx.beginPath();
+    ctx.ellipse(-rx * 0.2, -ry * 0.35, rx * 0.35, ry * 0.22, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  return finalizeTexture(canvas, 2, 2);
+}
+
+/** Bump map matching packed coffee beans */
+export function createCoffeeBeansBumpTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(256, 256);
+  ctx.fillStyle = '#252525';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 240; i += 1) {
+    const x = (i * 47 + (i % 7) * 11) % 256;
+    const y = (i * 83 + (i % 5) * 13) % 256;
+    const rot = ((i * 37) % 314) / 100;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    const g = ctx.createRadialGradient(0, 0, 1, 0, 0, 6);
+    g.addColorStop(0, '#E8E8E8');
+    g.addColorStop(1, '#303030');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 6, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Tightly coiled rattan / seagrass weave texture for proofing bannetons & woven mats */
+export function createWovenRattanTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(256, 256);
+  ctx.fillStyle = '#C9A472';
+  ctx.fillRect(0, 0, 256, 256);
+
+  for (let y = 0; y < 256; y += 12) {
+    ctx.fillStyle = y % 24 === 0 ? '#D8B685' : '#BD9461';
+    ctx.fillRect(0, y, 256, 10);
+    ctx.fillStyle = 'rgba(72, 46, 22, 0.35)';
+    ctx.fillRect(0, y + 10, 256, 2);
+    for (let x = (y % 24 === 0 ? 0 : 12); x < 256; x += 24) {
+      ctx.fillStyle = 'rgba(92, 62, 32, 0.22)';
+      ctx.fillRect(x, y, 2, 10);
+    }
+  }
+  return finalizeTexture(canvas, 2, 2);
+}
+
+/** Crisp alpha-tested botanical leaf textures (Monstera splits, pinnate Fern, variegated Snake & Pothos!) */
+export function createLeafTexture(
+  species: 'monstera' | 'fern' | 'snake' | 'pothos',
+): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(256, 256);
+  ctx.clearRect(0, 0, 256, 256);
+
+  switch (species) {
+    case 'monstera': {
+      // Lush glossy dark-emerald heart silhouette with iconic fenestration splits & central vein!
+      const grad = ctx.createLinearGradient(128, 240, 128, 16);
+      grad.addColorStop(0, '#235232');
+      grad.addColorStop(0.55, '#337044');
+      grad.addColorStop(1, '#438452');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(128, 242);
+      ctx.bezierCurveTo(32, 224, 14, 122, 54, 56);
+      ctx.bezierCurveTo(84, 18, 114, 12, 128, 10);
+      ctx.bezierCurveTo(142, 12, 172, 18, 202, 56);
+      ctx.bezierCurveTo(242, 122, 224, 224, 128, 242);
+      ctx.fill();
+
+      // Cut transparent Monstera fenestration slits using destination-out!
+      ctx.globalCompositeOperation = 'destination-out';
+      for (const [cx, cy, rx, ry, rot] of [
+        [52, 110, 42, 9, -0.32],
+        [48, 152, 44, 9, -0.14],
+        [62, 190, 32, 8, 0.08],
+        [204, 110, 42, 9, 0.32],
+        [208, 152, 44, 9, 0.14],
+        [194, 190, 32, 8, -0.08],
+      ]) {
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, rot, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalCompositeOperation = 'source-over';
+
+      // Pale botanical midrib & lateral veins
+      ctx.strokeStyle = 'rgba(154, 206, 138, 0.52)';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(128, 238);
+      ctx.lineTo(128, 24);
+      ctx.stroke();
+      ctx.lineWidth = 2.2;
+      for (const vy of [78, 132, 176]) {
+        ctx.beginPath();
+        ctx.moveTo(128, vy);
+        ctx.lineTo(74, vy - 18);
+        ctx.moveTo(128, vy);
+        ctx.lineTo(182, vy - 18);
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case 'fern': {
+      // Feathery pinnate Boston Fern frond with 11 opposing leaflet pairs!
+      ctx.strokeStyle = '#386936';
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(128, 248);
+      ctx.lineTo(128, 14);
+      ctx.stroke();
+
+      for (let i = 0; i < 11; i += 1) {
+        const t = i / 10;
+        const y = 232 - t * 204;
+        const span = Math.sin(t * Math.PI * 0.92 + 0.18) * 92 + 16;
+        ctx.fillStyle = i % 2 === 0 ? '#4B8544' : '#5B984E';
+        // Left leaflet
+        ctx.beginPath();
+        ctx.ellipse(128 - span * 0.55, y, span * 0.52, 9.5 - t * 3.5, -0.28, 0, Math.PI * 2);
+        ctx.fill();
+        // Right leaflet
+        ctx.beginPath();
+        ctx.ellipse(128 + span * 0.55, y - 4, span * 0.52, 9.5 - t * 3.5, 0.28, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+
+    case 'snake': {
+      // Variegated Sansevieria blade: golden-lime outer margin + dark emerald horizontal tiger bands!
+      ctx.fillStyle = '#C6D46B'; // golden margin
+      ctx.beginPath();
+      ctx.moveTo(92, 254);
+      ctx.quadraticCurveTo(72, 120, 128, 8);
+      ctx.quadraticCurveTo(184, 120, 164, 254);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(100, 254);
+      ctx.quadraticCurveTo(84, 124, 128, 18);
+      ctx.quadraticCurveTo(172, 124, 156, 254);
+      ctx.closePath();
+      ctx.clip();
+
+      ctx.fillStyle = '#4B7B50';
+      ctx.fillRect(72, 0, 112, 256);
+
+      // Characteristic horizontal mottled dark-green tiger stripes
+      ctx.fillStyle = '#2B5436';
+      for (let y = 26; y < 250; y += 22) {
+        ctx.beginPath();
+        ctx.ellipse(128 + ((y % 44) - 22) * 0.3, y, 48, 7, 0.08, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      break;
+    }
+
+    case 'pothos': {
+      // Marble Queen heart-shaped trailing leaf with creamy-white variegation splashes!
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(128, 240);
+      ctx.bezierCurveTo(36, 212, 28, 110, 74, 52);
+      ctx.bezierCurveTo(100, 22, 120, 14, 128, 12);
+      ctx.bezierCurveTo(136, 14, 156, 22, 182, 52);
+      ctx.bezierCurveTo(228, 110, 220, 212, 128, 240);
+      ctx.closePath();
+      ctx.fillStyle = '#488446';
+      ctx.fill();
+      ctx.clip();
+
+      // Creamy variegation marbling
+      ctx.fillStyle = 'rgba(232, 242, 206, 0.62)';
+      for (const [vx, vy, rx, ry, rot] of [
+        [94, 96, 36, 16, -0.4],
+        [156, 138, 42, 18, 0.35],
+        [104, 174, 34, 14, -0.25],
+        [144, 72, 24, 12, 0.5],
+      ]) {
+        ctx.beginPath();
+        ctx.ellipse(vx, vy, rx, ry, rot, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = 'rgba(222, 238, 194, 0.65)';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(128, 236);
+      ctx.lineTo(128, 22);
+      ctx.stroke();
+      ctx.restore();
+      break;
+    }
+  }
 
   return finalizeTexture(canvas, 1, 1);
 }

@@ -204,3 +204,17 @@
 | S13-4 | `code-reviewer` | Audit `botanicals.ts`, `characters.ts`, `EffectComposer`/GTAO/Bloom disposal, zero per-frame allocations, and pure `engine.ts` separation | Clean `PASS` sign-off | DONE |
 | S13-5 | `playtester` | Live verification capturing BOTH **3/4 Isometric** AND **First-Person Split-Screen** screenshots at `1280×680` with 0 console/WebGL errors | Both views visually verified and compared against Leafy Corner reference | DONE |
 | S13-6 | `qa-engineer` | Run `typecheck`, `test`, `build`, push to GitHub, and confirm CI green | All tests, screenshots, and CI green | DONE |
+
+---
+
+## Sprint 14 — Comprehensive World & Micro-Detail Realism Audit (Milestone 14)
+**Goal:** Inspect and polish EVERY single 3D item, station, prop, and botanical element in Crumb & Cup for close-up realism: true-scale **roasted coffee beans** (`InstancedMesh` + coffee-bean bed texture) inside the grinder hopper (no peach-sized balls!), **sculpted artisan sourdough boule** with caramelized crust, 3D split ear & open crumb (no flour lump!), **detailed dough bench, gooseneck brass sink, slatted supply crate, cedar compost bin, hinged A-frame chalkboard easel, slatted trestle picnic tables with ribbed umbrellas & centerpieces, detailed dogs & stoneware bowl, wrought-iron yard props, spoked caravan wheels**, and **alpha-tested painted botanical leaves (Monstera fenestrations, pinnate Ferns, variegated Snake Plant & Pothos), richer branching trees, and natural tufted wildflower meadow grass**.
+
+| ID | Agent | Task | Definition of Done | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| S14-1 | `project-manager` | Define Sprint 14 full-world realism audit in `TASK_BOARD.md` | Sprint 14 tracked cleanly | DONE |
+| S14-2 | `ui-ux-artist` | Add coffee-bean, artisan sourdough crust+bump, woven rattan, and alpha-tested botanical leaf textures (`textures.ts`); sculpt realistic sourdough boule, rattan-proofed dough, and refined croissants/items (`itemMeshes.ts`) | Bread, croissants, coffee beans, and every café item look unmistakably authentic up close | DONE |
+| S14-3 | `ui-ux-artist` | Upgrade grinder hopper beans, dough bench, gooseneck sink, compost caddy, slatted supply crate, trestle picnic tables + 8-ribbed umbrellas, A-frame open sign, stoneware dog bowl + detailed dogs, spoked cart wheels, and iron/oak yard props (`renderer.ts`); upgrade botanical leaf textures, richer branching trees & tufted wildflower meadow (`botanicals.ts`) | Every single prop in the cart and yard stands up to First-Person close-up inspection at 60 FPS | DONE |
+| S14-4 | `code-reviewer` | Audit all new geometries, instanced meshes, alpha-tested leaf textures, GPU disposal, and 60 FPS hot-loop safety | Clean `PASS` sign-off | DONE |
+| S14-5 | `playtester` | Live browser close-up verification of Grinder Beans, Sourdough Loaf/Display Case, Dough Bench/Sink, Picnic Tables/Yard, and Isometric Overview (0 console/WebGL errors) | Verified close-up + overview screenshots | DONE |
+| S14-6 | `qa-engineer` | Run `typecheck`, `test`, `build`, push to GitHub, and confirm CI green | All tests, screenshots, and CI green | DONE |

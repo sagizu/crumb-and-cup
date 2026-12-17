@@ -2,11 +2,15 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import {
   createBrushedMetalTexture,
+  createCoffeeBeansBumpTexture,
+  createCoffeeBeansTexture,
   createEspressoCremaTexture,
   createIcedDrinkTexture,
   createLatteArtTexture,
+  createSourdoughBumpTexture,
   createSourdoughCrustTexture,
   createWoodTexture,
+  createWovenRattanTexture,
 } from './textures';
 import type { ItemKind } from './types';
 
@@ -40,7 +44,10 @@ export class ItemMeshFactory {
   private readonly cherryTomatoGeom: THREE.SphereGeometry;
   private readonly fleckGeom: THREE.SphereGeometry;
   private readonly croissantLobeGeom: THREE.SphereGeometry;
-  private readonly loafGeom: THREE.SphereGeometry;
+  private readonly loafGeom: THREE.LatheGeometry;
+  private readonly loafCrumbGeom: THREE.CapsuleGeometry;
+  private readonly loafEarGeom: THREE.TorusGeometry;
+  private readonly bannetonGeom: THREE.LatheGeometry;
   private readonly trayBaseGeom: RoundedBoxGeometry;
   private readonly trayRailLongGeom: RoundedBoxGeometry;
   private readonly trayRailShortGeom: RoundedBoxGeometry;
@@ -70,6 +77,9 @@ export class ItemMeshFactory {
   private readonly doughMat: THREE.MeshStandardMaterial;
   private readonly croissantMat: THREE.MeshPhysicalMaterial;
   private readonly sourdoughMat: THREE.MeshStandardMaterial;
+  private readonly sourdoughEarMat: THREE.MeshStandardMaterial;
+  private readonly sourdoughCrumbMat: THREE.MeshStandardMaterial;
+  private readonly rattanMat: THREE.MeshStandardMaterial;
   private readonly breadCrumbMat: THREE.MeshStandardMaterial;
   private readonly avocadoMat: THREE.MeshStandardMaterial;
   private readonly avocadoDeepMat: THREE.MeshStandardMaterial;
@@ -88,6 +98,10 @@ export class ItemMeshFactory {
     const icedLatteTex = this.trackTex(createIcedDrinkTexture('latte'));
     const icedMatchaTex = this.trackTex(createIcedDrinkTexture('matcha'));
     const sourdoughTex = this.trackTex(createSourdoughCrustTexture());
+    const sourdoughBumpTex = this.trackTex(createSourdoughBumpTexture());
+    const coffeeBeansTex = this.trackTex(createCoffeeBeansTexture());
+    const coffeeBeansBumpTex = this.trackTex(createCoffeeBeansBumpTexture());
+    const rattanTex = this.trackTex(createWovenRattanTexture());
     const metalTex = this.trackTex(createBrushedMetalTexture('#DFE5E8'));
     const walnutTex = this.trackTex(createWoodTexture('#9A6942', '#704728', 4));
 
@@ -178,7 +192,32 @@ export class ItemMeshFactory {
       }),
     );
     this.sourdoughMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ map: sourdoughTex, roughness: 0.72 }),
+      new THREE.MeshStandardMaterial({
+        map: sourdoughTex,
+        bumpMap: sourdoughBumpTex,
+        bumpScale: 0.032,
+        roughness: 0.72,
+      }),
+    );
+    this.sourdoughEarMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#6E3412',
+        bumpMap: sourdoughBumpTex,
+        bumpScale: 0.025,
+        roughness: 0.64,
+      }),
+    );
+    this.sourdoughCrumbMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#F2D59B',
+        roughness: 0.86,
+      }),
+    );
+    this.rattanMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        map: rattanTex,
+        roughness: 0.84,
+      }),
     );
     this.breadCrumbMat = this.trackMat(
       new THREE.MeshStandardMaterial({ color: '#D6A46A', roughness: 0.82 }),
@@ -200,7 +239,12 @@ export class ItemMeshFactory {
       new THREE.MeshStandardMaterial({ color: '#B83324', roughness: 0.55 }),
     );
     this.beansMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: '#4A2A17', roughness: 0.48 }),
+      new THREE.MeshStandardMaterial({
+        map: coffeeBeansTex,
+        bumpMap: coffeeBeansBumpTex,
+        bumpScale: 0.028,
+        roughness: 0.48,
+      }),
     );
     this.kraftMat = this.trackMat(
       new THREE.MeshStandardMaterial({ color: '#C99E6B', roughness: 0.86 }),
@@ -354,7 +398,33 @@ export class ItemMeshFactory {
 
     // Sculpted laminated croissant lobe
     this.croissantLobeGeom = this.trackGeom(new THREE.SphereGeometry(0.11, 14, 12));
-    this.loafGeom = this.trackGeom(new THREE.SphereGeometry(0.33, 22, 16));
+
+    // Authentic flat-bottomed domed artisan sourdough boule profile (LatheGeometry!)
+    const loafPts = [
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(0.24, 0.0),
+      new THREE.Vector2(0.285, 0.032),
+      new THREE.Vector2(0.305, 0.095),
+      new THREE.Vector2(0.28, 0.175),
+      new THREE.Vector2(0.21, 0.24),
+      new THREE.Vector2(0.11, 0.278),
+      new THREE.Vector2(0.0, 0.29),
+    ];
+    this.loafGeom = this.trackGeom(new THREE.LatheGeometry(loafPts, 24));
+    this.loafCrumbGeom = this.trackGeom(new THREE.CapsuleGeometry(0.042, 0.28, 6, 10));
+    this.loafEarGeom = this.trackGeom(new THREE.TorusGeometry(0.21, 0.038, 8, 16, Math.PI * 0.72));
+
+    // Spiral coiled rattan banneton proofing basket for raw sourdough dough
+    const bannetonPts = [
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(0.22, 0.0),
+      new THREE.Vector2(0.27, 0.06),
+      new THREE.Vector2(0.31, 0.16),
+      new THREE.Vector2(0.32, 0.19),
+      new THREE.Vector2(0.29, 0.19),
+      new THREE.Vector2(0.25, 0.06),
+    ];
+    this.bannetonGeom = this.trackGeom(new THREE.LatheGeometry(bannetonPts, 20));
 
     // Beveled wooden serving / baking trays
     this.trayBaseGeom = this.trackGeom(new RoundedBoxGeometry(0.82, 0.045, 0.56, 3, 0.012));
@@ -442,6 +512,7 @@ export class ItemMeshFactory {
 
     if (perfect) {
       const perfectAura = new THREE.Mesh(this.perfectAuraGeom, this.perfectAuraMat);
+      perfectAura.userData.skipGtao = true;
       perfectAura.rotation.x = -Math.PI * 0.5;
       perfectAura.position.y = 0.02;
       group.add(perfectAura);
@@ -453,6 +524,7 @@ export class ItemMeshFactory {
         kind === 'avocado_toast')
     ) {
       const aura = new THREE.Mesh(this.warmAuraGeom, this.warmAuraMat);
+      aura.userData.skipGtao = true;
       aura.rotation.x = -Math.PI * 0.5;
       aura.position.y = 0.015;
       group.add(aura);
@@ -611,20 +683,43 @@ export class ItemMeshFactory {
       }
 
       case 'sourdough_dough': {
+        // Proofing raw sourdough boule nestled inside a spiral coiled rattan banneton basket!
+        const basket = new THREE.Mesh(this.bannetonGeom, this.rattanMat);
+        basket.scale.set(1.12, 1.0, 0.94);
+        basket.castShadow = true;
+        basket.receiveShadow = true;
+        group.add(basket);
+
         const dough = new THREE.Mesh(this.loafGeom, this.doughMat);
-        dough.scale.set(1.06, 0.68, 0.94);
-        dough.position.y = 0.16;
+        dough.scale.set(0.95, 0.72, 0.8);
+        dough.position.y = 0.05;
         dough.castShadow = true;
         group.add(dough);
         break;
       }
 
       case 'sourdough_loaf': {
+        // Authentic hearth-baked oval artisan sourdough batard with caramelized crust, golden open-crumb score & raised 3D blistered crust ear!
         const loaf = new THREE.Mesh(this.loafGeom, this.sourdoughMat);
-        loaf.scale.set(1.22, 0.72, 0.96);
-        loaf.position.y = 0.19;
+        loaf.scale.set(1.24, 0.92, 0.88);
         loaf.castShadow = true;
+        loaf.receiveShadow = true;
         group.add(loaf);
+
+        // Golden creamy open-crumb interior exposed inside the diagonal baker's score!
+        const crumbSlash = new THREE.Mesh(this.loafCrumbGeom, this.sourdoughCrumbMat);
+        crumbSlash.rotation.set(0.14, 0.25, Math.PI * 0.5);
+        crumbSlash.scale.set(0.85, 1.05, 1.15);
+        crumbSlash.position.set(0.0, 0.245, 0.02);
+        group.add(crumbSlash);
+
+        // Curled dark-caramelized 3D crust "ear" solidly embedded into the loaf crown alongside the open-crumb slash!
+        const crustEar = new THREE.Mesh(this.loafEarGeom, this.sourdoughEarMat);
+        crustEar.position.set(0.0, 0.078, -0.01);
+        crustEar.rotation.set(0.16, 0.22, Math.PI * 0.14);
+        crustEar.scale.set(1.12, 0.8, 0.88);
+        crustEar.castShadow = true;
+        group.add(crustEar);
         break;
       }
 

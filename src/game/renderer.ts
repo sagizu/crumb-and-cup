@@ -29,6 +29,8 @@ import {
   createBrickOvenTexture,
   createBrushedMetalTexture,
   createChalkboardMenuTexture,
+  createCoffeeBeansBumpTexture,
+  createCoffeeBeansTexture,
   createFlutedWoodBumpTexture,
   createFlutedWoodTexture,
   createGaugeDialTexture,
@@ -47,6 +49,7 @@ import {
   createTerracottaTexture,
   createWoodBumpTexture,
   createWoodTexture,
+  createWovenRattanTexture,
   type ProgressRingTexture,
 } from './textures';
 import type {
@@ -116,6 +119,7 @@ interface StationRig {
   ownedGeometries: THREE.BufferGeometry[];
   ownedMaterials: THREE.Material[];
   ownedTextures: THREE.Texture[];
+  ownedInstancedMeshes: THREE.InstancedMesh[];
 }
 
 interface PropRig {
@@ -287,9 +291,10 @@ export class CrumbAndCupRenderer {
     brassMat: THREE.MeshStandardMaterial;
     physicalGlassMat: THREE.MeshPhysicalMaterial;
     umbrellaMat: THREE.MeshStandardMaterial;
-    foliageMat: THREE.MeshStandardMaterial;
     brickOvenMat: THREE.MeshStandardMaterial;
     castIronMat: THREE.MeshStandardMaterial;
+    coffeeBeansMat: THREE.MeshStandardMaterial;
+    rattanMat: THREE.MeshStandardMaterial;
   };
 
   private ovenLight: THREE.PointLight | null = null;
@@ -310,7 +315,10 @@ export class CrumbAndCupRenderer {
     head: THREE.SphereGeometry;
     snout: THREE.SphereGeometry;
     nose: THREE.SphereGeometry;
-    ear: THREE.BoxGeometry;
+    eye: THREE.SphereGeometry;
+    ear: THREE.CapsuleGeometry;
+    collar: THREE.TorusGeometry;
+    tag: THREE.CylinderGeometry;
     leg: THREE.CylinderGeometry;
     tail: THREE.CapsuleGeometry;
     ring: THREE.RingGeometry;
@@ -438,13 +446,16 @@ export class CrumbAndCupRenderer {
     };
 
     this.dogGeoms = {
-      body: this.trackGeom(new THREE.CapsuleGeometry(0.18, 0.34, 6, 10)),
-      head: this.trackGeom(new THREE.SphereGeometry(0.2, 12, 10)),
-      snout: this.trackGeom(new THREE.SphereGeometry(0.1, 8, 8)),
-      nose: this.trackGeom(new THREE.SphereGeometry(0.04, 8, 8)),
-      ear: this.trackGeom(new THREE.BoxGeometry(0.07, 0.16, 0.1)),
-      leg: this.trackGeom(new THREE.CylinderGeometry(0.055, 0.05, 0.22, 8)),
-      tail: this.trackGeom(new THREE.CapsuleGeometry(0.04, 0.16, 4, 8)),
+      body: this.trackGeom(new THREE.CapsuleGeometry(0.175, 0.34, 8, 12)),
+      head: this.trackGeom(new THREE.SphereGeometry(0.195, 14, 12)),
+      snout: this.trackGeom(new THREE.SphereGeometry(0.095, 10, 8)),
+      nose: this.trackGeom(new THREE.SphereGeometry(0.036, 8, 8)),
+      eye: this.trackGeom(new THREE.SphereGeometry(0.024, 8, 8)),
+      ear: this.trackGeom(new THREE.CapsuleGeometry(0.042, 0.12, 6, 8)),
+      collar: this.trackGeom(new THREE.TorusGeometry(0.175, 0.024, 8, 16)),
+      tag: this.trackGeom(new THREE.CylinderGeometry(0.026, 0.026, 0.01, 10)),
+      leg: this.trackGeom(new THREE.CylinderGeometry(0.052, 0.046, 0.22, 10)),
+      tail: this.trackGeom(new THREE.CapsuleGeometry(0.042, 0.16, 6, 8)),
       ring: this.trackGeom(new THREE.RingGeometry(0.36, 0.46, 20)),
     };
 
@@ -1303,13 +1314,45 @@ export class CrumbAndCupRenderer {
     cartGroup.add(orderBoardGroup);
     this.orderBoardGroup = orderBoardGroup;
 
-    const wheelGeom = this.trackGeom(new THREE.CylinderGeometry(0.45, 0.45, 0.16, 18));
-    wheelGeom.rotateZ(Math.PI * 0.5);
+    // Vintage spoked wooden & iron-rimmed caravan wheels (replaces solid wooden discs!)
+    const ironTireMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#2B2B2B', metalness: 0.72, roughness: 0.42 }),
+    );
+    const tireGeom = this.trackGeom(new THREE.TorusGeometry(0.46, 0.042, 10, 24));
+    const felloeGeom = this.trackGeom(new THREE.TorusGeometry(0.41, 0.044, 10, 24));
+    const spokeGeom = this.trackGeom(new THREE.CylinderGeometry(0.02, 0.024, 0.8, 8));
+    const hubGeom = this.trackGeom(new THREE.CylinderGeometry(0.1, 0.1, 0.18, 14));
+    const hubCapGeom = this.trackGeom(new THREE.SphereGeometry(0.075, 12, 10));
+
     for (const wx of [cx - cw * 0.5 - 0.34, cx + cw * 0.5 + 0.34]) {
-      const wheel = new THREE.Mesh(wheelGeom, darkOakMat);
-      wheel.position.set(wx, 0.45, cz - 0.8);
-      wheel.castShadow = true;
-      cartGroup.add(wheel);
+      const wheelGroup = new THREE.Group();
+      wheelGroup.position.set(wx, 0.5, cz - 0.8);
+      wheelGroup.rotation.y = Math.PI * 0.5;
+
+      const tire = new THREE.Mesh(tireGeom, ironTireMat);
+      tire.castShadow = true;
+      wheelGroup.add(tire);
+
+      const felloe = new THREE.Mesh(felloeGeom, darkOakMat);
+      felloe.castShadow = true;
+      wheelGroup.add(felloe);
+
+      for (let s = 0; s < 4; s += 1) {
+        const spoke = new THREE.Mesh(spokeGeom, darkOakMat);
+        spoke.rotation.z = (s / 4) * Math.PI;
+        spoke.castShadow = true;
+        wheelGroup.add(spoke);
+      }
+
+      const hub = new THREE.Mesh(hubGeom, darkOakMat);
+      hub.rotation.x = Math.PI * 0.5;
+      wheelGroup.add(hub);
+
+      const cap = new THREE.Mesh(hubCapGeom, brassCartMat);
+      cap.position.z = wx < 0 ? -0.08 : 0.08;
+      wheelGroup.add(cap);
+
+      cartGroup.add(wheelGroup);
     }
 
     this.scene.add(cartGroup);
@@ -1426,6 +1469,9 @@ export class CrumbAndCupRenderer {
     const brickOvenTex = this.trackTex(createBrickOvenTexture());
     const clayTex = this.trackTex(createTerracottaTexture());
     const umbrellaTex = this.trackTex(createAwningTexture());
+    const coffeeBeansTex = this.trackTex(createCoffeeBeansTexture());
+    const coffeeBeansBumpTex = this.trackTex(createCoffeeBeansBumpTexture());
+    const rattanTex = this.trackTex(createWovenRattanTexture());
 
     this.stationSharedMats = {
       oakMat: this.trackMat(
@@ -1529,9 +1575,6 @@ export class CrumbAndCupRenderer {
           side: THREE.DoubleSide,
         }),
       ),
-      foliageMat: this.trackMat(
-        new THREE.MeshStandardMaterial({ color: '#6E9B5D', roughness: 0.85 }),
-      ),
       brickOvenMat: this.trackMat(
         new THREE.MeshStandardMaterial({
           map: brickOvenTex,
@@ -1546,6 +1589,21 @@ export class CrumbAndCupRenderer {
           metalness: 0.74,
           roughness: 0.4,
           envMapIntensity: 1.05,
+        }),
+      ),
+      coffeeBeansMat: this.trackMat(
+        new THREE.MeshStandardMaterial({
+          map: coffeeBeansTex,
+          bumpMap: coffeeBeansBumpTex,
+          bumpScale: 0.03,
+          roughness: 0.36,
+          metalness: 0.04,
+        }),
+      ),
+      rattanMat: this.trackMat(
+        new THREE.MeshStandardMaterial({
+          map: rattanTex,
+          roughness: 0.84,
         }),
       ),
     };
@@ -1572,6 +1630,8 @@ export class CrumbAndCupRenderer {
       umbrellaMat,
       brickOvenMat,
       castIronMat,
+      coffeeBeansMat,
+      rattanMat,
     } = this.stationSharedMats;
 
     const progressCapable = new Set([
@@ -1608,6 +1668,7 @@ export class CrumbAndCupRenderer {
     const ownedGeometries: THREE.BufferGeometry[] = [];
     const ownedMaterials: THREE.Material[] = [];
     const ownedTextures: THREE.Texture[] = [];
+    const ownedInstancedMeshes: THREE.InstancedMesh[] = [];
     const ownGeom = <T extends THREE.BufferGeometry>(g: T): T => {
       ownedGeometries.push(g);
       return g;
@@ -1747,34 +1808,62 @@ export class CrumbAndCupRenderer {
             grinderBody.add(fork);
           }
 
-          // Glossy dark-roasted coffee beans visibly piled inside the crystal-clear hopper!
-          const roastedBeanMat = ownMat(
+          // True-scale dark-roasted Arabica coffee beans inside the clear glass hopper!
+          // Conical textured bean bed fills lower hopper, topped with 96 true-scale InstancedMesh espresso beans (~1.6cm each — zero peach-sized balls!)
+          const beanBedPts = [
+            new THREE.Vector2(0.0, 0.68),
+            new THREE.Vector2(0.165, 0.68),
+            new THREE.Vector2(0.21, 0.8),
+            new THREE.Vector2(0.285, 0.99),
+            new THREE.Vector2(0.16, 1.035),
+            new THREE.Vector2(0.0, 1.05),
+          ];
+          const beanBed = new THREE.Mesh(
+            ownGeom(new THREE.LatheGeometry(beanBedPts, 20)),
+            coffeeBeansMat,
+          );
+          grinderBody.add(beanBed);
+
+          const singleBeanGeom = ownGeom(new THREE.SphereGeometry(0.016, 7, 6));
+          const singleBeanMat = ownMat(
             new THREE.MeshPhysicalMaterial({
-              color: '#3B2012',
-              roughness: 0.28,
-              clearcoat: 0.45,
+              color: '#FFFFFF',
+              roughness: 0.26,
+              clearcoat: 0.42,
             }),
           );
-          const beanGeom = ownGeom(new THREE.SphereGeometry(0.085, 8, 8));
-          const beanOffsets: [number, number, number][] = [
-            [0, 0.78, 0],
-            [-0.13, 0.8, 0.08],
-            [0.13, 0.8, 0.08],
-            [-0.1, 0.82, -0.11],
-            [0.11, 0.82, -0.1],
-            [0, 0.9, 0.06],
-            [-0.14, 0.92, -0.02],
-            [0.13, 0.92, -0.03],
-            [0, 0.98, -0.05],
-            [-0.08, 0.98, 0.1],
-            [0.08, 0.98, 0.09],
-          ];
-          for (const [bx, by, bz] of beanOffsets) {
-            const bean = new THREE.Mesh(beanGeom, roastedBeanMat);
-            bean.scale.set(1.22, 0.78, 0.88);
-            bean.position.set(bx, by, bz);
-            grinderBody.add(bean);
+          const beanCount = 96;
+          const beanInstances = new THREE.InstancedMesh(
+            singleBeanGeom,
+            singleBeanMat,
+            beanCount,
+          );
+          const beanDummy = new THREE.Object3D();
+          const beanColor = new THREE.Color();
+          const beanShades = ['#3B1E10', '#4A2816', '#2E160B', '#522E1A'];
+          for (let bi = 0; bi < beanCount; bi += 1) {
+            // Golden-angle spiral packed cleanly across the conical bean bed surface
+            const frac = (bi + 0.5) / beanCount;
+            const r = Math.sqrt(frac) * 0.265;
+            const theta = bi * 2.399963;
+            const domeY = 1.045 - frac * 0.068 + ((bi % 3) - 1) * 0.008;
+            beanDummy.position.set(Math.cos(theta) * r, domeY, Math.sin(theta) * r);
+            beanDummy.rotation.set(
+              (bi * 1.13) % Math.PI,
+              (bi * 2.41) % (Math.PI * 2),
+              (bi * 0.77) % Math.PI,
+            );
+            beanDummy.scale.set(1.25, 0.68, 0.86);
+            beanDummy.updateMatrix();
+            beanInstances.setMatrixAt(bi, beanDummy.matrix);
+            beanColor.set(beanShades[bi % beanShades.length]);
+            beanInstances.setColorAt(bi, beanColor);
           }
+          beanInstances.instanceMatrix.needsUpdate = true;
+          if (beanInstances.instanceColor) beanInstances.instanceColor.needsUpdate = true;
+          beanInstances.userData.skipGtao = true;
+          ownedInstancedMeshes.push(beanInstances);
+          grinderBody.add(beanInstances);
 
           // Crystal-clear flared LatheGeometry bean hopper
           const hopperPts = [
@@ -2188,103 +2277,166 @@ export class CrumbAndCupRenderer {
         }
 
         case 'dough_bench': {
-          // VISUALLY SPLIT DOUGH BENCH: Left = Croissant Zone (laminated sheet + butter + rolling pin), Right = Sourdough Zone (floured proofing basket + round loaf)!
+          // Artisan Bakery Bench:
+          // Left = Pastry Zone (cool marble slab + laminated dough + turned 2-handle wooden rolling pin + butter + bench scraper + croissants)
+          // Right = Sourdough Zone (ribbed rattan banneton with proofed boule + stoneware flour crock + wooden scoop)!
           addCabinet(0.95, oakMat);
 
-          // Left Zone (Croissant pastry side): butter-yellow rolled pastry sheet + butter block + rolling pin
+          // Left cool marble pastry slab
+          const pastrySlab = new THREE.Mesh(
+            ownGeom(new RoundedBoxGeometry(1.28, 0.045, 0.96, 2, 0.012)),
+            marbleMat,
+          );
+          pastrySlab.position.set(-0.74, 1.07, 0.02);
+          pastrySlab.receiveShadow = true;
+          root.add(pastrySlab);
+
           const sheetMat = ownMat(
-            new THREE.MeshStandardMaterial({ color: '#F3DC9E', roughness: 0.78 }),
+            new THREE.MeshStandardMaterial({ color: '#F3DBA0', roughness: 0.76 }),
           );
           const butterMat = ownMat(
-            new THREE.MeshStandardMaterial({ color: '#F6CC5B', roughness: 0.55 }),
+            new THREE.MeshStandardMaterial({ color: '#F5C953', roughness: 0.46 }),
           );
           const pastrySheet = new THREE.Mesh(
-            ownGeom(new THREE.BoxGeometry(1.15, 0.03, 0.82)),
+            ownGeom(new RoundedBoxGeometry(0.96, 0.024, 0.68, 2, 0.008)),
             sheetMat,
           );
-          pastrySheet.position.set(-0.72, 1.06, 0.02);
+          pastrySheet.position.set(-0.74, 1.1, 0.02);
           root.add(pastrySheet);
 
           const butter = new THREE.Mesh(
-            ownGeom(new THREE.BoxGeometry(0.32, 0.14, 0.24)),
+            ownGeom(new RoundedBoxGeometry(0.26, 0.11, 0.18, 2, 0.014)),
             butterMat,
           );
-          butter.position.set(-1.02, 1.14, -0.22);
+          butter.position.set(-1.08, 1.15, -0.24);
           butter.castShadow = true;
           root.add(butter);
 
+          // Turned 2-handle French rolling pin (LatheGeometry!)
+          const rollerPts = [
+            new THREE.Vector2(0.0, 0.0),
+            new THREE.Vector2(0.026, 0.01),
+            new THREE.Vector2(0.028, 0.14),
+            new THREE.Vector2(0.068, 0.17),
+            new THREE.Vector2(0.072, 0.56),
+            new THREE.Vector2(0.068, 0.58),
+            new THREE.Vector2(0.028, 0.61),
+            new THREE.Vector2(0.026, 0.74),
+            new THREE.Vector2(0.0, 0.75),
+          ];
           const roller = new THREE.Mesh(
-            ownGeom(new THREE.CylinderGeometry(0.08, 0.08, 0.78, 12)),
-            darkOakMat,
+            ownGeom(new THREE.LatheGeometry(rollerPts, 14)),
+            walnutMat,
           );
           roller.rotation.z = Math.PI * 0.5;
-          roller.position.set(-0.62, 1.12, 0.22);
+          roller.position.set(-0.36, 1.16, 0.24);
           roller.castShadow = true;
           root.add(roller);
 
-          const miniCrescent = new THREE.Mesh(
-            ownGeom(new THREE.TorusGeometry(0.15, 0.07, 8, 12, Math.PI * 1.15)),
-            this.itemMaterials.croissant,
+          // Stainless steel baker's bench scraper beside pastry sheet
+          const scraperBlade = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(0.22, 0.012, 0.14)),
+            chromeMat,
           );
-          miniCrescent.rotation.x = Math.PI * 0.5;
-          miniCrescent.position.set(-0.46, 1.12, -0.14);
-          root.add(miniCrescent);
-
-          // Right Zone (Sourdough bread side): floured surface + round wicker banneton basket + dusted dough ball
-          const flourPatch = new THREE.Mesh(
-            ownGeom(new THREE.CylinderGeometry(0.58, 0.6, 0.025, 16)),
-            this.itemMaterials.flour,
+          scraperBlade.position.set(-0.26, 1.1, -0.26);
+          scraperBlade.rotation.y = 0.28;
+          root.add(scraperBlade);
+          const scraperGrip = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.024, 0.024, 0.23, 10)),
+            walnutMat,
           );
-          flourPatch.position.set(0.76, 1.055, 0.02);
-          root.add(flourPatch);
+          scraperGrip.rotation.z = Math.PI * 0.5;
+          scraperGrip.rotation.y = 0.28;
+          scraperGrip.position.set(-0.24, 1.115, -0.32);
+          root.add(scraperGrip);
 
+          // Sculpted baked croissant reference on the pastry slab
+          const refCroissant = this.itemFactory.create('croissant', false, false);
+          refCroissant.scale.setScalar(0.75);
+          refCroissant.position.set(-0.56, 1.1, -0.16);
+          root.add(refCroissant);
+
+          // Right Zone (Sourdough bread side): woven spiral rattan banneton basket + proofed sourdough + stoneware flour crock!
+          const bannetonPts = [
+            new THREE.Vector2(0.0, 0.0),
+            new THREE.Vector2(0.28, 0.0),
+            new THREE.Vector2(0.35, 0.08),
+            new THREE.Vector2(0.39, 0.2),
+            new THREE.Vector2(0.4, 0.23),
+            new THREE.Vector2(0.36, 0.23),
+            new THREE.Vector2(0.32, 0.07),
+          ];
           const basket = new THREE.Mesh(
-            ownGeom(new THREE.CylinderGeometry(0.42, 0.34, 0.2, 16)),
-            oakMat,
+            ownGeom(new THREE.LatheGeometry(bannetonPts, 20)),
+            rattanMat,
           );
-          basket.position.set(0.78, 1.14, -0.06);
+          basket.scale.set(1.08, 1.0, 0.92);
+          basket.position.set(0.76, 1.05, -0.02);
           basket.castShadow = true;
           root.add(basket);
 
-          const doughBall = new THREE.Mesh(
-            ownGeom(new THREE.SphereGeometry(0.32, 14, 12)),
+          // Proofed artisan sourdough preview inside the rattan banneton (warm wheat dough, not a stark white ball!)
+          const proofedDough = this.itemFactory.create('sourdough_loaf', false, false);
+          proofedDough.scale.setScalar(0.95);
+          proofedDough.position.set(0.76, 1.09, -0.02);
+          root.add(proofedDough);
+
+          // Stoneware flour crock + wooden flour scoop
+          const crock = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.16, 0.145, 0.28, 16)),
+            creamMat,
+          );
+          crock.position.set(1.22, 1.19, -0.26);
+          crock.castShadow = true;
+          root.add(crock);
+
+          const flourTop = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.14, 0.14, 0.02, 14)),
             this.itemMaterials.flour,
           );
-          doughBall.scale.set(1.1, 0.68, 1.0);
-          doughBall.position.set(0.78, 1.24, -0.06);
-          root.add(doughBall);
+          flourTop.position.set(1.22, 1.32, -0.26);
+          root.add(flourTop);
 
-          itemAnchor.position.set(0, 1.14, 0.14);
+          itemAnchor.position.set(0, 1.11, 0.14);
           break;
         }
 
         case 'compost': {
-          // Compact warm slatted oak & sage-green lid Compost Bin next to the Wash Sink
+          // Boutique Slatted Cedar & Dark-Iron Botanical Compost Caddy with Beveled Sage Lid & Brass Handle!
           const bin = new THREE.Mesh(
-            ownGeom(new THREE.BoxGeometry(sw * 0.88, 0.88, sd * 0.84)),
-            darkOakMat,
+            ownGeom(new RoundedBoxGeometry(sw * 0.88, 0.86, sd * 0.84, 2, 0.024)),
+            flutedOakMat,
           );
-          bin.position.y = 0.44;
+          bin.position.y = 0.46;
           bin.castShadow = true;
           bin.receiveShadow = true;
           root.add(bin);
 
+          // Dark-iron corner band & base trim
+          const baseBand = new THREE.Mesh(
+            ownGeom(new RoundedBoxGeometry(sw * 0.92, 0.08, sd * 0.88, 2, 0.015)),
+            castIronMat,
+          );
+          baseBand.position.y = 0.04;
+          root.add(baseBand);
+
           const lidMat = ownMat(
-            new THREE.MeshStandardMaterial({ color: '#5E8C7A', roughness: 0.72 }),
+            new THREE.MeshStandardMaterial({ color: '#4B745F', roughness: 0.62 }),
           );
           const lid = new THREE.Mesh(
-            ownGeom(new THREE.BoxGeometry(sw * 0.96, 0.12, sd * 0.92)),
+            ownGeom(new RoundedBoxGeometry(sw * 0.96, 0.12, sd * 0.92, 2, 0.028)),
             lidMat,
           );
-          lid.position.y = 0.92;
+          lid.position.y = 0.93;
           lid.castShadow = true;
           root.add(lid);
 
+          // Curved brass arch lid handle
           const handle = new THREE.Mesh(
-            ownGeom(new THREE.BoxGeometry(0.36, 0.07, 0.08)),
-            creamMat,
+            ownGeom(new THREE.TorusGeometry(0.13, 0.02, 8, 14, Math.PI)),
+            brassMat,
           );
-          handle.position.y = 1.01;
+          handle.position.set(0, 0.99, 0);
           root.add(handle);
           break;
         }
@@ -2552,26 +2704,91 @@ export class CrumbAndCupRenderer {
         }
 
         case 'sink': {
-          addCabinet(0.92, creamMat);
-          const basin = new THREE.Mesh(
-            ownGeom(new THREE.BoxGeometry(sw * 0.72, 0.08, sd * 0.62)),
+          // Boutique Barista Wash Sink: beveled marble surround, stainless-steel undermount rim & dark basin, shimmering water, curved gooseneck brass faucet, twin taps, soap pump & dish towel!
+          addCabinet(0.92, marbleMat);
+
+          // Brushed stainless-steel sink rim
+          const sinkRim = new THREE.Mesh(
+            ownGeom(new RoundedBoxGeometry(sw * 0.78, 0.04, sd * 0.64, 2, 0.012)),
+            chromeMat,
+          );
+          sinkRim.position.set(0, 1.025, 0.06);
+          root.add(sinkRim);
+
+          // Shimmering recessed water surface inside stainless basin
+          const basinWater = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(sw * 0.7, 0.025, sd * 0.56)),
             ownMat(
-              new THREE.MeshStandardMaterial({
-                color: '#88C8D8',
-                roughness: 0.18,
-                metalness: 0.05,
+              new THREE.MeshPhysicalMaterial({
+                color: '#76B9CC',
+                roughness: 0.08,
+                metalness: 0.08,
+                clearcoat: 1.0,
               }),
             ),
           );
-          basin.position.set(0, 0.98, 0.04);
-          root.add(basin);
+          basinWater.position.set(0, 1.035, 0.06);
+          root.add(basinWater);
 
-          const faucet = new THREE.Mesh(
-            ownGeom(new THREE.CylinderGeometry(0.05, 0.06, 0.42, 10)),
+          // Stainless drain strainer disc
+          const drain = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.065, 0.065, 0.01, 12)),
+            chromeMat,
+          );
+          drain.position.set(0, 1.048, 0.06);
+          root.add(drain);
+
+          // Curved gooseneck brushed-brass faucet (TubeGeometry!) + twin handles
+          const faucetCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(0, 1.02, -0.44),
+            new THREE.Vector3(0, 1.48, -0.44),
+            new THREE.Vector3(0, 1.62, -0.3),
+            new THREE.Vector3(0, 1.52, -0.14),
+            new THREE.Vector3(0, 1.38, -0.12),
+          ]);
+          const gooseneck = new THREE.Mesh(
+            ownGeom(new THREE.TubeGeometry(faucetCurve, 20, 0.024, 10, false)),
             brassMat,
           );
-          faucet.position.set(0, 1.18, -0.45);
-          root.add(faucet);
+          gooseneck.castShadow = true;
+          root.add(gooseneck);
+
+          for (const tx of [-0.14, 0.14]) {
+            const tapBase = new THREE.Mesh(
+              ownGeom(new THREE.CylinderGeometry(0.028, 0.032, 0.08, 10)),
+              brassMat,
+            );
+            tapBase.position.set(tx, 1.06, -0.44);
+            root.add(tapBase);
+            const lever = new THREE.Mesh(
+              ownGeom(new THREE.CylinderGeometry(0.01, 0.01, 0.11, 8)),
+              brassMat,
+            );
+            lever.rotation.z = tx < 0 ? 0.8 : -0.8;
+            lever.position.set(tx + (tx < 0 ? -0.04 : 0.04), 1.11, -0.44);
+            root.add(lever);
+          }
+
+          // Amber glass hand-soap pump bottle beside faucet
+          const soapBottle = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.065, 0.07, 0.18, 12)),
+            ownMat(
+              new THREE.MeshPhysicalMaterial({
+                color: '#9C5C28',
+                roughness: 0.14,
+                clearcoat: 0.85,
+              }),
+            ),
+          );
+          soapBottle.position.set(sw * 0.32, 1.11, -0.36);
+          root.add(soapBottle);
+          const soapPump = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.012, 0.012, 0.06, 8)),
+            brassMat,
+          );
+          soapPump.position.set(sw * 0.32, 1.23, -0.36);
+          root.add(soapPump);
+
           itemAnchor.position.y = 1.08;
           break;
         }
@@ -2861,163 +3078,307 @@ export class CrumbAndCupRenderer {
         }
 
         case 'supply_crate': {
-          // Warm slatted wooden Pantry Crate holding Coffee Bean Sack, Milk Carton & Flour Pouch!
-          const crateBase = new THREE.Mesh(
-            ownGeom(new THREE.BoxGeometry(sw * 0.92, 0.72, sd * 0.88)),
-            oakMat,
-          );
-          crateBase.position.y = 0.36;
-          crateBase.castShadow = true;
-          crateBase.receiveShadow = true;
-          root.add(crateBase);
+          // Authentic Slatted Wooden Delivery Crate with dark interior, burlap coffee bean sack (coffeeBeansMat!), glass milk bottles & tied canvas flour pouch!
+          root.add(this.botanicalFactory.createContactShadow(sw * 0.54, sd * 0.54));
 
-          const rim = new THREE.Mesh(
-            ownGeom(new THREE.BoxGeometry(sw * 0.98, 0.1, sd * 0.94)),
-            darkOakMat,
+          // Inner crate floor & dark shadow liner
+          const innerFloor = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(sw * 0.86, 0.56, sd * 0.82)),
+            walnutMat,
           );
-          rim.position.y = 0.72;
-          rim.castShadow = true;
-          root.add(rim);
+          innerFloor.position.y = 0.28;
+          innerFloor.castShadow = true;
+          innerFloor.receiveShadow = true;
+          root.add(innerFloor);
 
-          // Burlap Coffee Bean Sack
+          // 4 wooden corner posts & horizontal slatted side rails
+          const cornerPost = ownGeom(new THREE.BoxGeometry(0.11, 0.74, 0.11));
+          for (const px of [-sw * 0.44, sw * 0.44]) {
+            for (const pz of [-sd * 0.42, sd * 0.42]) {
+              const post = new THREE.Mesh(cornerPost, darkOakMat);
+              post.position.set(px, 0.37, pz);
+              post.castShadow = true;
+              root.add(post);
+            }
+          }
+          const slatFB = ownGeom(new RoundedBoxGeometry(sw * 0.94, 0.15, 0.045, 2, 0.008));
+          const slatLR = ownGeom(new RoundedBoxGeometry(0.045, 0.15, sd * 0.9, 2, 0.008));
+          for (const sy of [0.16, 0.4, 0.64]) {
+            for (const pz of [-sd * 0.44, sd * 0.44]) {
+              const s = new THREE.Mesh(slatFB, oakMat);
+              s.position.set(0, sy, pz);
+              s.castShadow = true;
+              root.add(s);
+            }
+            for (const px of [-sw * 0.46, sw * 0.46]) {
+              const s = new THREE.Mesh(slatLR, oakMat);
+              s.position.set(px, sy, 0);
+              s.castShadow = true;
+              root.add(s);
+            }
+          }
+
+          // Rolled burlap Coffee Bean Sack filled with true-scale textured roasted beans (coffeeBeansMat!)
           const beanSack = new THREE.Mesh(
-            ownGeom(new THREE.CylinderGeometry(0.24, 0.28, 0.42, 12)),
+            ownGeom(new THREE.CylinderGeometry(0.24, 0.27, 0.42, 16)),
             ownMat(new THREE.MeshStandardMaterial({ color: '#A3774B', roughness: 0.92 })),
           );
-          beanSack.position.set(-0.34, 0.92, -0.14);
+          beanSack.position.set(-0.32, 0.76, -0.14);
           beanSack.castShadow = true;
           root.add(beanSack);
 
-          const beanTop = new THREE.Mesh(
-            ownGeom(new THREE.SphereGeometry(0.21, 10, 8)),
-            this.itemMaterials.beans,
+          const sackCuff = new THREE.Mesh(
+            ownGeom(new THREE.TorusGeometry(0.24, 0.032, 8, 16)),
+            ownMat(new THREE.MeshStandardMaterial({ color: '#B3885B', roughness: 0.94 })),
           );
-          beanTop.scale.set(1, 0.5, 1);
-          beanTop.position.set(-0.34, 1.12, -0.14);
-          root.add(beanTop);
+          sackCuff.rotation.x = Math.PI * 0.5;
+          sackCuff.position.set(-0.32, 0.96, -0.14);
+          root.add(sackCuff);
 
-          // Cream Milk Carton with Sky-Blue Cap
-          const milkCarton = new THREE.Mesh(
-            ownGeom(new THREE.BoxGeometry(0.28, 0.48, 0.28)),
-            creamMat,
+          const beanFill = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.21, 0.21, 0.06, 16)),
+            coffeeBeansMat,
           );
-          milkCarton.position.set(0.32, 0.96, -0.16);
-          milkCarton.castShadow = true;
-          root.add(milkCarton);
+          beanFill.position.set(-0.32, 0.95, -0.14);
+          root.add(beanFill);
 
-          const milkCap = new THREE.Mesh(
-            ownGeom(new THREE.BoxGeometry(0.29, 0.1, 0.29)),
-            ownMat(new THREE.MeshStandardMaterial({ color: '#6AA8C2', roughness: 0.4 })),
+          // 2 Sculpted Glass Farm Milk Bottles with foil caps!
+          const milkPts = [
+            new THREE.Vector2(0.0, 0.0),
+            new THREE.Vector2(0.095, 0.0),
+            new THREE.Vector2(0.1, 0.22),
+            new THREE.Vector2(0.052, 0.34),
+            new THREE.Vector2(0.048, 0.42),
+            new THREE.Vector2(0.058, 0.44),
+            new THREE.Vector2(0.0, 0.44),
+          ];
+          const bottleGeom = ownGeom(new THREE.LatheGeometry(milkPts, 14));
+          const capGeom = ownGeom(new THREE.CylinderGeometry(0.056, 0.058, 0.04, 12));
+          const foilMat = ownMat(
+            new THREE.MeshStandardMaterial({ color: '#5A94AD', metalness: 0.55, roughness: 0.28 }),
           );
-          milkCap.position.set(0.32, 1.22, -0.16);
-          root.add(milkCap);
+          for (const [mx, mz] of [
+            [0.26, -0.22],
+            [0.44, -0.06],
+          ]) {
+            const bottle = new THREE.Mesh(bottleGeom, creamMat);
+            bottle.position.set(mx, 0.56, mz);
+            bottle.castShadow = true;
+            root.add(bottle);
+            const cap = new THREE.Mesh(capGeom, foilMat);
+            cap.position.set(mx, 1.0, mz);
+            root.add(cap);
+          }
 
-          // Flour Pouch in front
+          // Tied Artisan Canvas Flour Sack in front
           const flourBag = new THREE.Mesh(
-            ownGeom(new THREE.BoxGeometry(0.42, 0.34, 0.26)),
+            ownGeom(new RoundedBoxGeometry(0.42, 0.34, 0.24, 3, 0.055)),
             this.itemMaterials.flour,
           );
-          flourBag.position.set(0.02, 0.89, 0.28);
+          flourBag.position.set(0.02, 0.74, 0.24);
           flourBag.castShadow = true;
           root.add(flourBag);
 
-          itemAnchor.position.set(0, 1.2, 0);
+          itemAnchor.position.set(0, 1.08, 0);
           break;
         }
 
         case 'open_sign': {
-          const legGeom = ownGeom(new THREE.BoxGeometry(0.1, 1.25, 0.1));
-          for (const lx of [-0.52, 0.52]) {
-            const leg = new THREE.Mesh(legGeom, darkOakMat);
-            leg.position.set(lx, 0.62, 0);
-            leg.castShadow = true;
-            root.add(leg);
-          }
+          // Authentic Hinged Wooden A-Frame Sidewalk Chalkboard Easel with Brass Hinges & Chain!
+          root.add(this.botanicalFactory.createContactShadow(0.68, 0.46));
 
           signBoardMat = ownMat(
             new THREE.MeshStandardMaterial({
               map: station.isActive ? this.openSignTexOpen : this.openSignTexClosed,
-              roughness: 0.72,
+              roughness: 0.78,
             }),
           );
-          const board = new THREE.Mesh(
-            ownGeom(new THREE.BoxGeometry(1.16, 0.88, 0.14)),
-            [darkOakMat, darkOakMat, darkOakMat, darkOakMat, signBoardMat, signBoardMat],
+
+          const legGeom = ownGeom(new RoundedBoxGeometry(0.075, 1.28, 0.065, 2, 0.01));
+          // Front angled A-frame panel + legs
+          for (const side of [-1, 1]) {
+            const frontLeg = new THREE.Mesh(legGeom, walnutMat);
+            frontLeg.position.set(side * 0.54, 0.62, 0.16);
+            frontLeg.rotation.x = -0.22;
+            frontLeg.castShadow = true;
+            root.add(frontLeg);
+
+            const backLeg = new THREE.Mesh(legGeom, walnutMat);
+            backLeg.position.set(side * 0.54, 0.62, -0.16);
+            backLeg.rotation.x = 0.22;
+            backLeg.castShadow = true;
+            root.add(backLeg);
+
+            // Side hinge strap joining front & back legs
+            const stay = new THREE.Mesh(
+              ownGeom(new THREE.BoxGeometry(0.025, 0.025, 0.42)),
+              castIronMat,
+            );
+            stay.position.set(side * 0.54, 0.36, 0);
+            root.add(stay);
+          }
+
+          // Top brass pivot hinge rod
+          const hingeBar = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.022, 0.022, 1.16, 10)),
+            brassMat,
           );
-          board.position.set(0, 0.78, 0);
-          board.rotation.x = -0.14;
-          board.castShadow = true;
-          root.add(board);
+          hingeBar.rotation.z = Math.PI * 0.5;
+          hingeBar.position.set(0, 1.24, 0);
+          root.add(hingeBar);
+
+          const frontBoard = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(1.04, 0.84, 0.06)),
+            [walnutMat, walnutMat, walnutMat, walnutMat, signBoardMat, walnutMat],
+          );
+          frontBoard.position.set(0, 0.78, 0.12);
+          frontBoard.rotation.x = -0.22;
+          frontBoard.castShadow = true;
+          root.add(frontBoard);
+
+          const backBoard = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(1.04, 0.84, 0.06)),
+            [walnutMat, walnutMat, walnutMat, walnutMat, walnutMat, signBoardMat],
+          );
+          backBoard.position.set(0, 0.78, -0.12);
+          backBoard.rotation.x = 0.22;
+          backBoard.castShadow = true;
+          root.add(backBoard);
           break;
         }
 
         case 'picnic_table': {
-          // Grounded soft Contact AO shadow beneath the wooden picnic table!
+          // Grounded soft Contact AO shadow + Real 4-Plank Slatted Trestle Picnic Table + Matte Linen Runner + Tiny Succulent Centerpiece + 8-Ribbed Patio Umbrella!
           root.add(this.botanicalFactory.createContactShadow(sw * 0.62, sd * 0.56));
 
-          const tableTop = new THREE.Mesh(
-            ownGeom(new RoundedBoxGeometry(sw, 0.14, sd * 0.52, 2, 0.022)),
-            oakMat,
-          );
-          tableTop.position.y = 0.88;
-          tableTop.castShadow = true;
-          tableTop.receiveShadow = true;
-          root.add(tableTop);
+          // 4 individual wooden tabletop planks with subtle hairline air gaps!
+          const topDepth = sd * 0.52;
+          const plankD = topDepth / 4 - 0.025;
+          const topPlankGeom = ownGeom(new RoundedBoxGeometry(sw, 0.095, plankD, 2, 0.015));
+          for (let p = 0; p < 4; p += 1) {
+            const pz = -topDepth * 0.5 + (p + 0.5) * (topDepth / 4);
+            const plank = new THREE.Mesh(topPlankGeom, oakMat);
+            plank.position.set(0, 0.89, pz);
+            plank.castShadow = true;
+            plank.receiveShadow = true;
+            root.add(plank);
+          }
 
-          const runner = new THREE.Mesh(
-            ownGeom(new THREE.BoxGeometry(1.05, 0.03, sd * 0.54)),
-            creamMat,
+          // Matte natural woven oatmeal linen runner (roughness 0.94 -> zero harsh sunlight glare!)
+          const linenRunnerMat = ownMat(
+            new THREE.MeshStandardMaterial({ color: '#E3D8C3', roughness: 0.94 }),
           );
-          runner.position.y = 0.96;
+          const runner = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(0.96, 0.022, topDepth + 0.04)),
+            linenRunnerMat,
+          );
+          runner.position.y = 0.945;
           runner.receiveShadow = true;
           root.add(runner);
 
-          for (const bz of [-sd * 0.42, sd * 0.42]) {
-            const bench = new THREE.Mesh(
-              ownGeom(new RoundedBoxGeometry(sw * 0.86, 0.1, 0.42, 2, 0.018)),
-              darkOakMat,
-            );
-            bench.position.set(0, 0.48, bz);
-            bench.castShadow = true;
-            bench.receiveShadow = true;
-            root.add(bench);
-          }
+          // Tiny botanical succulent centerpiece pot on the far end of the runner (leaves center clear for food spread!)
+          const miniPlant = this.botanicalFactory.createHouseplant('pothos', 'terracotta', 0.34, false);
+          miniPlant.position.set(0, 0.955, -topDepth * 0.34);
+          root.add(miniPlant);
 
-          const legGeom = ownGeom(new THREE.BoxGeometry(0.14, 0.88, 0.14));
-          for (const lx of [-sw * 0.34, sw * 0.34]) {
-            for (const lz of [-sd * 0.36, sd * 0.36]) {
-              const leg = new THREE.Mesh(legGeom, darkOakMat);
-              leg.position.set(lx, 0.44, lz);
-              leg.castShadow = true;
-              root.add(leg);
+          // 2-plank slatted wooden benches on both sides
+          const benchPlankGeom = ownGeom(new RoundedBoxGeometry(sw * 0.88, 0.075, 0.19, 2, 0.014));
+          for (const bz of [-sd * 0.42, sd * 0.42]) {
+            for (const subZ of [-0.11, 0.11]) {
+              const bPlank = new THREE.Mesh(benchPlankGeom, darkOakMat);
+              bPlank.position.set(0, 0.48, bz + subZ);
+              bPlank.castShadow = true;
+              bPlank.receiveShadow = true;
+              root.add(bPlank);
             }
           }
-          // Optional 3D Cream Linen Umbrella unlocked by `umbrella_canopy` upgrade!
-          umbrellaGroup = new THREE.Group();
-          const uPole = new THREE.Mesh(
-            ownGeom(new THREE.CylinderGeometry(0.055, 0.065, 2.35, 10)),
+
+          // Real angled A-frame trestle legs + horizontal bench beams + central stretcher!
+          const aLegGeom = ownGeom(new THREE.BoxGeometry(0.11, 1.02, 0.12));
+          const benchBeamGeom = ownGeom(new THREE.BoxGeometry(0.11, 0.09, sd * 0.92));
+          for (const lx of [-sw * 0.32, sw * 0.32]) {
+            const frontA = new THREE.Mesh(aLegGeom, darkOakMat);
+            frontA.position.set(lx, 0.44, 0.24);
+            frontA.rotation.x = -0.34;
+            frontA.castShadow = true;
+            root.add(frontA);
+
+            const backA = new THREE.Mesh(aLegGeom, darkOakMat);
+            backA.position.set(lx, 0.44, -0.24);
+            backA.rotation.x = 0.34;
+            backA.castShadow = true;
+            root.add(backA);
+
+            const beam = new THREE.Mesh(benchBeamGeom, darkOakMat);
+            beam.position.set(lx, 0.41, 0);
+            beam.castShadow = true;
+            root.add(beam);
+          }
+          const stretcher = new THREE.Mesh(
+            ownGeom(new THREE.BoxGeometry(sw * 0.68, 0.09, 0.1)),
             darkOakMat,
           );
-          uPole.position.set(sw * 0.36, 1.48, -sd * 0.18);
+          stretcher.position.set(0, 0.34, 0);
+          root.add(stretcher);
+
+          // Detailed 8-Ribbed Octagonal Patio Umbrella unlocked by `umbrella_canopy` upgrade!
+          umbrellaGroup = new THREE.Group();
+          const ux = sw * 0.36;
+          const uz = -sd * 0.18;
+          const uPole = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.048, 0.058, 2.55, 12)),
+            walnutMat,
+          );
+          uPole.position.set(ux, 1.56, uz);
           uPole.castShadow = true;
           umbrellaGroup.add(uPole);
 
+          // Brass slider runner hub + 8 slender wooden ribs beneath the canopy
+          const uHub = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.08, 0.08, 0.12, 12)),
+            brassMat,
+          );
+          uHub.position.set(ux, 2.38, uz);
+          umbrellaGroup.add(uHub);
+
+          const ribGeom = ownGeom(new THREE.CylinderGeometry(0.012, 0.012, 1.6, 6));
+          for (let r = 0; r < 8; r += 1) {
+            const ang = (r / 8) * Math.PI * 2;
+            const rib = new THREE.Mesh(ribGeom, darkOakMat);
+            rib.position.set(
+              ux + Math.cos(ang) * 0.76,
+              2.72,
+              uz + Math.sin(ang) * 0.76,
+            );
+            rib.rotation.y = -ang;
+            rib.rotation.z = Math.PI * 0.395;
+            umbrellaGroup.add(rib);
+          }
+
           const uCanopy = new THREE.Mesh(
-            ownGeom(new THREE.ConeGeometry(1.55, 0.52, 8)),
+            ownGeom(new THREE.ConeGeometry(1.56, 0.54, 8)),
             umbrellaMat,
           );
-          uCanopy.position.set(sw * 0.36, 2.68, -sd * 0.18);
+          uCanopy.position.set(ux, 2.74, uz);
           uCanopy.castShadow = true;
           umbrellaGroup.add(uCanopy);
+
+          // Turned brass finial knob crowning the umbrella peak
+          const finial = new THREE.Mesh(
+            ownGeom(new THREE.SphereGeometry(0.065, 10, 8)),
+            brassMat,
+          );
+          finial.position.set(ux, 3.04, uz);
+          umbrellaGroup.add(finial);
 
           umbrellaGroup.visible = false;
           root.add(umbrellaGroup);
 
           tableSpreadAnchor = new THREE.Group();
-          tableSpreadAnchor.position.set(0, 0.99, 0);
+          tableSpreadAnchor.position.set(0, 0.96, 0);
           root.add(tableSpreadAnchor);
 
-          itemAnchor.position.set(0, 1.0, 0);
+          itemAnchor.position.set(0, 0.97, 0);
           break;
         }
 
@@ -3091,93 +3452,100 @@ export class CrumbAndCupRenderer {
         }
 
         case 'dog_bowl': {
-          // Clear, adorable ceramic Dog Water Bowl on a cozy wooden/stone mat with sparkling light-blue water!
+          // Woven seagrass mat + Sculpted LatheGeometry glazed ceramic stoneware Dog Water Bowl with clearcoat shimmering water!
+          root.add(this.botanicalFactory.createContactShadow(0.82, 0.82));
+
           const matPad = new THREE.Mesh(
-            ownGeom(new THREE.CylinderGeometry(0.76, 0.8, 0.05, 20)),
-            creamMat,
+            ownGeom(new THREE.CylinderGeometry(0.76, 0.8, 0.04, 24)),
+            rattanMat,
           );
-          matPad.position.y = 0.025;
+          matPad.position.y = 0.02;
           matPad.receiveShadow = true;
           root.add(matPad);
 
-          // Glazed light-teal/ceramic outer rim so it never looks like a plain brown disc
+          const dogBowlPts = [
+            new THREE.Vector2(0.0, 0.0),
+            new THREE.Vector2(0.46, 0.0),
+            new THREE.Vector2(0.55, 0.08),
+            new THREE.Vector2(0.53, 0.28),
+            new THREE.Vector2(0.56, 0.32),
+            new THREE.Vector2(0.5, 0.33),
+            new THREE.Vector2(0.45, 0.28),
+            new THREE.Vector2(0.42, 0.09),
+            new THREE.Vector2(0.0, 0.09),
+          ];
           const bowlOuter = new THREE.Mesh(
-            ownGeom(new THREE.CylinderGeometry(0.56, 0.64, 0.3, 20)),
+            ownGeom(new THREE.LatheGeometry(dogBowlPts, 24)),
             ownMat(
-              new THREE.MeshStandardMaterial({ color: '#5D9DB0', roughness: 0.35 }),
+              new THREE.MeshPhysicalMaterial({
+                color: '#4B8292',
+                roughness: 0.24,
+                clearcoat: 0.78,
+              }),
             ),
           );
-          bowlOuter.position.y = 0.18;
+          bowlOuter.position.y = 0.04;
           bowlOuter.castShadow = true;
           bowlOuter.receiveShadow = true;
           root.add(bowlOuter);
 
-          // Cream inner ceramic basin
-          const basin = new THREE.Mesh(
-            ownGeom(new THREE.CylinderGeometry(0.47, 0.44, 0.08, 20)),
-            creamMat,
-          );
-          basin.position.y = 0.3;
-          root.add(basin);
-
-          // Cute little cream bone accent on the front of the bowl
-          const boneBar = new THREE.Mesh(
-            ownGeom(new THREE.BoxGeometry(0.28, 0.07, 0.06)),
-            creamMat,
-          );
-          boneBar.position.set(0, 0.17, 0.6);
-          root.add(boneBar);
-
-          // Bright light-blue water surface (always hints water at low level, rises & sparkles brightly when filled!)
+          // Shimmering clearcoat water surface inside the stoneware basin
           waterDisc = new THREE.Mesh(
-            ownGeom(new THREE.CylinderGeometry(0.45, 0.45, 0.07, 20)),
+            ownGeom(new THREE.CylinderGeometry(0.45, 0.45, 0.04, 22)),
             ownMat(
-              new THREE.MeshStandardMaterial({
-                color: '#7DD4EC',
-                emissive: '#3C8DA8',
-                emissiveIntensity: 0.25,
-                roughness: 0.12,
-                metalness: 0.1,
+              new THREE.MeshPhysicalMaterial({
+                color: '#75CBE4',
+                roughness: 0.06,
+                metalness: 0.05,
+                clearcoat: 1.0,
               }),
             ),
           );
-          waterDisc.position.y = station.isActive ? 0.33 : 0.29;
+          waterDisc.position.y = station.isActive ? 0.31 : 0.24;
           root.add(waterDisc);
 
           waterRipple = new THREE.Mesh(
-            ownGeom(new THREE.RingGeometry(0.14, 0.22, 16)),
+            ownGeom(new THREE.RingGeometry(0.14, 0.2, 18)),
             ownMat(
               new THREE.MeshBasicMaterial({
                 color: '#E8FAFF',
                 transparent: true,
-                opacity: 0.75,
+                opacity: 0.65,
                 side: THREE.DoubleSide,
               }),
             ),
           );
+          waterRipple.userData.skipGtao = true;
           waterRipple.rotation.x = -Math.PI * 0.5;
-          waterRipple.position.y = 0.37;
+          waterRipple.position.y = 0.335;
           waterRipple.visible = station.isActive;
           root.add(waterRipple);
 
-          // Cozy Pup Cushion & Treat Jar unlocked by `deluxe_dog_station` upgrade!
+          // Cozy Tufted Pup Cushion & Glazed Treat Jar unlocked by `deluxe_dog_station` upgrade!
           dogStationGroup = new THREE.Group();
           const cushion = new THREE.Mesh(
-            ownGeom(new THREE.CylinderGeometry(0.65, 0.68, 0.16, 18)),
+            ownGeom(new RoundedBoxGeometry(1.18, 0.16, 0.96, 3, 0.06)),
             terracottaMat,
           );
-          cushion.position.set(1.15, 0.09, -0.1);
+          cushion.position.set(1.18, 0.08, -0.1);
           cushion.castShadow = true;
           cushion.receiveShadow = true;
           dogStationGroup.add(cushion);
 
           const treatJar = new THREE.Mesh(
-            ownGeom(new THREE.CylinderGeometry(0.2, 0.2, 0.42, 12)),
+            ownGeom(new THREE.CylinderGeometry(0.18, 0.2, 0.38, 16)),
             creamMat,
           );
-          treatJar.position.set(-0.92, 0.21, -0.18);
+          treatJar.position.set(-0.92, 0.19, -0.18);
           treatJar.castShadow = true;
           dogStationGroup.add(treatJar);
+
+          const jarLid = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.19, 0.19, 0.06, 16)),
+            walnutMat,
+          );
+          jarLid.position.set(-0.92, 0.4, -0.18);
+          dogStationGroup.add(jarLid);
 
           dogStationGroup.visible = false;
           root.add(dogStationGroup);
@@ -3261,6 +3629,7 @@ export class CrumbAndCupRenderer {
         ownedGeometries,
         ownedMaterials,
         ownedTextures,
+        ownedInstancedMeshes,
       };
       this.syncItemMesh(rig, station.item);
       this.syncDisplayStock(rig, station.displayStock);
@@ -3278,6 +3647,7 @@ export class CrumbAndCupRenderer {
       this.clearGroupChildren(rig.tableSpreadAnchor);
     }
     this.scene.remove(rig.root);
+    for (const im of rig.ownedInstancedMeshes) im.dispose();
     for (const g of rig.ownedGeometries) g.dispose();
     for (const m of rig.ownedMaterials) m.dispose();
     for (const tex of rig.ownedTextures) tex.dispose();
@@ -3288,8 +3658,7 @@ export class CrumbAndCupRenderer {
     const root = new THREE.Group();
     const ownedGeometries: THREE.BufferGeometry[] = [];
     const ownedMaterials: THREE.Material[] = [];
-    const { oakMat, darkOakMat, creamMat, terracottaMat, foliageMat } =
-      this.stationSharedMats;
+    const { oakMat, creamMat } = this.stationSharedMats;
     let lanternMat: THREE.MeshStandardMaterial | undefined;
 
     const addGeom = <T extends THREE.BufferGeometry>(g: T): T => {
@@ -3299,42 +3668,16 @@ export class CrumbAndCupRenderer {
 
     switch (prop.kind) {
       case 'olive_pot': {
-        const pot = new THREE.Mesh(
-          addGeom(new THREE.CylinderGeometry(0.5, 0.36, 0.7, 14)),
-          terracottaMat,
-        );
-        pot.position.y = 0.35;
-        pot.castShadow = true;
-        pot.receiveShadow = true;
-        root.add(pot);
-
-        const stem = new THREE.Mesh(
-          addGeom(new THREE.CylinderGeometry(0.08, 0.12, 1.0, 8)),
-          darkOakMat,
-        );
-        stem.position.y = 1.0;
-        stem.castShadow = true;
-        root.add(stem);
-
-        for (const [ox, oy, oz, r] of [
-          [0, 1.65, 0, 0.56],
-          [-0.32, 1.48, 0.2, 0.42],
-          [0.32, 1.52, -0.18, 0.44],
-        ]) {
-          const puff = new THREE.Mesh(
-            addGeom(new THREE.IcosahedronGeometry(r, 2)),
-            foliageMat,
-          );
-          puff.position.set(ox, oy, oz);
-          puff.castShadow = true;
-          root.add(puff);
-        }
+        root.add(this.botanicalFactory.createContactShadow(0.62, 0.62));
+        const olivePlant = this.botanicalFactory.createHouseplant('monstera', 'terracotta', 1.85, false);
+        root.add(olivePlant);
         break;
       }
 
       case 'flower_barrel': {
+        root.add(this.botanicalFactory.createContactShadow(0.74, 0.74));
         const barrel = new THREE.Mesh(
-          addGeom(new THREE.CylinderGeometry(0.62, 0.54, 0.72, 16)),
+          addGeom(new THREE.CylinderGeometry(0.62, 0.54, 0.72, 18)),
           oakMat,
         );
         barrel.position.y = 0.36;
@@ -3342,15 +3685,20 @@ export class CrumbAndCupRenderer {
         barrel.receiveShadow = true;
         root.add(barrel);
 
-        const bush = new THREE.Mesh(
-          addGeom(new THREE.IcosahedronGeometry(0.58, 2)),
-          foliageMat,
-        );
-        bush.position.y = 0.82;
-        bush.castShadow = true;
-        root.add(bush);
+        // 2 dark wrought-iron barrel hoop bands
+        const hoopGeom = addGeom(new THREE.TorusGeometry(0.59, 0.022, 8, 22));
+        for (const hy of [0.22, 0.54]) {
+          const hoop = new THREE.Mesh(hoopGeom, this.stationSharedMats.castIronMat);
+          hoop.rotation.x = Math.PI * 0.5;
+          hoop.position.y = hy;
+          root.add(hoop);
+        }
 
-        const colors = ['#F7D060', '#F08C8C', '#FFFBF2', '#C6B3E6'];
+        const fern = this.botanicalFactory.createHouseplant('fern', 'terracotta', 1.5, false);
+        fern.position.y = 0.25;
+        root.add(fern);
+
+        const colors = ['#F7D060', '#78BDF5', '#FFFBF2', '#F09494'];
         for (let i = 0; i < 6; i += 1) {
           const angle = (i / 6) * Math.PI * 2;
           const m = new THREE.MeshStandardMaterial({
@@ -3359,82 +3707,93 @@ export class CrumbAndCupRenderer {
           });
           ownedMaterials.push(m);
           const bloom = new THREE.Mesh(
-            addGeom(new THREE.SphereGeometry(0.13, 8, 8)),
+            addGeom(new THREE.SphereGeometry(0.085, 8, 8)),
             m,
           );
-          bloom.position.set(Math.cos(angle) * 0.38, 1.12, Math.sin(angle) * 0.38);
+          bloom.position.set(Math.cos(angle) * 0.36, 1.06, Math.sin(angle) * 0.36);
           root.add(bloom);
         }
         break;
       }
 
       case 'garden_bench': {
-        const seat = new THREE.Mesh(
-          addGeom(new THREE.BoxGeometry(2.5, 0.14, 0.75)),
-          oakMat,
-        );
-        seat.position.y = 0.56;
-        seat.castShadow = true;
-        seat.receiveShadow = true;
-        root.add(seat);
-
-        const back = new THREE.Mesh(
-          addGeom(new THREE.BoxGeometry(2.5, 0.45, 0.12)),
-          oakMat,
-        );
-        back.position.set(0, 0.94, -0.32);
-        back.rotation.x = -0.14;
-        back.castShadow = true;
-        root.add(back);
-
-        for (const lx of [-1.05, 1.05]) {
-          const leg = new THREE.Mesh(
-            addGeom(new THREE.BoxGeometry(0.14, 0.56, 0.68)),
-            darkOakMat,
-          );
+        // Wrought-iron & slatted cedar park bench (3 seat slats + 3 backrest slats + iron armrests!)
+        root.add(this.botanicalFactory.createContactShadow(1.38, 0.52));
+        const slatGeom = addGeom(new RoundedBoxGeometry(2.48, 0.06, 0.19, 2, 0.012));
+        for (const sz of [-0.22, 0, 0.22]) {
+          const slat = new THREE.Mesh(slatGeom, oakMat);
+          slat.position.set(0, 0.54, sz);
+          slat.castShadow = true;
+          slat.receiveShadow = true;
+          root.add(slat);
+        }
+        for (let bi = 0; bi < 3; bi += 1) {
+          const backSlat = new THREE.Mesh(slatGeom, oakMat);
+          backSlat.position.set(0, 0.78 + bi * 0.16, -0.34 - bi * 0.03);
+          backSlat.rotation.x = Math.PI * 0.44;
+          backSlat.castShadow = true;
+          root.add(backSlat);
+        }
+        const ironLegGeom = addGeom(new THREE.BoxGeometry(0.08, 0.56, 0.68));
+        const armrestPostGeom = addGeom(new THREE.BoxGeometry(0.06, 0.2, 0.06));
+        const armrestGeom = addGeom(new RoundedBoxGeometry(0.09, 0.06, 0.64, 2, 0.015));
+        for (const lx of [-1.06, 1.06]) {
+          const leg = new THREE.Mesh(ironLegGeom, this.stationSharedMats.castIronMat);
           leg.position.set(lx, 0.28, 0);
           leg.castShadow = true;
           root.add(leg);
+
+          for (const pz of [-0.26, 0.24]) {
+            const post = new THREE.Mesh(armrestPostGeom, this.stationSharedMats.castIronMat);
+            post.position.set(lx, 0.64, pz);
+            root.add(post);
+          }
+
+          const arm = new THREE.Mesh(armrestGeom, this.stationSharedMats.castIronMat);
+          arm.position.set(lx, 0.74, -0.02);
+          root.add(arm);
         }
         break;
       }
 
       case 'lantern_post': {
+        root.add(this.botanicalFactory.createContactShadow(0.45, 0.45));
+        const ironMat = this.stationSharedMats.castIronMat;
         const post = new THREE.Mesh(
-          addGeom(new THREE.CylinderGeometry(0.1, 0.14, 2.35, 10)),
-          darkOakMat,
+          addGeom(new THREE.CylinderGeometry(0.07, 0.11, 2.42, 12)),
+          ironMat,
         );
-        post.position.y = 1.18;
+        post.position.y = 1.21;
         post.castShadow = true;
         root.add(post);
 
         const cap = new THREE.Mesh(
-          addGeom(new THREE.ConeGeometry(0.36, 0.24, 6)),
-          darkOakMat,
+          addGeom(new THREE.ConeGeometry(0.32, 0.24, 6)),
+          ironMat,
         );
-        cap.position.y = 2.66;
+        cap.position.y = 2.74;
         cap.castShadow = true;
         root.add(cap);
 
         lanternMat = new THREE.MeshStandardMaterial({
           color: '#FFF6DE',
           emissive: '#FFBA4A',
-          emissiveIntensity: 0.2,
-          roughness: 0.25,
+          emissiveIntensity: 0.35,
+          roughness: 0.2,
         });
         ownedMaterials.push(lanternMat);
         const glass = new THREE.Mesh(
-          addGeom(new THREE.CylinderGeometry(0.22, 0.18, 0.4, 8)),
+          addGeom(new THREE.CylinderGeometry(0.2, 0.16, 0.38, 6)),
           lanternMat,
         );
-        glass.position.y = 2.38;
+        glass.position.y = 2.44;
         root.add(glass);
 
         const base = new THREE.Mesh(
-          addGeom(new THREE.CylinderGeometry(0.28, 0.34, 0.18, 10)),
+          addGeom(new THREE.CylinderGeometry(0.26, 0.32, 0.22, 12)),
           creamMat,
         );
-        base.position.y = 0.09;
+        base.position.y = 0.11;
         base.receiveShadow = true;
         root.add(base);
         break;
@@ -3456,6 +3815,7 @@ export class CrumbAndCupRenderer {
     highlightMesh.rotation.x = -Math.PI * 0.5;
     highlightMesh.position.y = 0.05;
     highlightMesh.visible = false;
+    highlightMesh.userData.skipGtao = true;
     root.add(highlightMesh);
 
     this.scene.add(root);
@@ -3682,6 +4042,7 @@ export class CrumbAndCupRenderer {
     highlightRing.rotation.x = -Math.PI * 0.5;
     highlightRing.position.y = 0.04;
     highlightRing.visible = false;
+    highlightRing.userData.skipGtao = true;
     root.add(highlightRing);
 
     // Rounded horizontal dog torso
@@ -3704,7 +4065,10 @@ export class CrumbAndCupRenderer {
       bodyGroup.add(leg);
     }
 
-    // Head, snout, button nose, floppy ears & happy eyes
+    // Soft contact shadow under dog + rounded floppy ears, dark eyes & leather collar with brass ID tag!
+    root.add(this.botanicalFactory.createContactShadow(0.36, 0.32));
+
+    // Head, snout, button nose, expressive eyes, floppy rounded ears & leather collar
     const head = new THREE.Mesh(this.dogGeoms.head, furMat);
     head.position.set(0, 0.52, 0.28);
     head.castShadow = true;
@@ -3715,16 +4079,33 @@ export class CrumbAndCupRenderer {
     bodyGroup.add(snout);
 
     const nose = new THREE.Mesh(this.dogGeoms.nose, this.itemMaterials.eye);
-    nose.position.set(0, 0.5, 0.53);
+    nose.position.set(0, 0.5, 0.525);
     bodyGroup.add(nose);
 
-    for (const ex of [-0.17, 0.17]) {
+    for (const ex of [-0.08, 0.08]) {
+      const eye = new THREE.Mesh(this.dogGeoms.eye, this.itemMaterials.eye);
+      eye.position.set(ex, 0.555, 0.452);
+      bodyGroup.add(eye);
+    }
+
+    for (const ex of [-0.165, 0.165]) {
       const ear = new THREE.Mesh(this.dogGeoms.ear, earMat);
-      ear.position.set(ex, 0.54, 0.24);
-      ear.rotation.z = ex < 0 ? 0.35 : -0.35;
+      ear.position.set(ex, 0.51, 0.24);
+      ear.rotation.z = ex < 0 ? 0.3 : -0.3;
       ear.castShadow = true;
       bodyGroup.add(ear);
     }
+
+    const collarMat = new THREE.MeshStandardMaterial({ color: '#9E4B3A', roughness: 0.65 });
+    const collar = new THREE.Mesh(this.dogGeoms.collar, collarMat);
+    collar.position.set(0, 0.41, 0.21);
+    collar.rotation.x = -1.05;
+    bodyGroup.add(collar);
+
+    const idTag = new THREE.Mesh(this.dogGeoms.tag, this.stationSharedMats.brassMat);
+    idTag.rotation.x = Math.PI * 0.5;
+    idTag.position.set(0, 0.3, 0.375);
+    bodyGroup.add(idTag);
 
     // Wagging upright tail pivot
     const tailPivot = new THREE.Group();
@@ -3744,7 +4125,7 @@ export class CrumbAndCupRenderer {
       bodyGroup,
       tailPivot,
       highlightRing,
-      ownedMaterials: [furMat, earMat, ringMat],
+      ownedMaterials: [furMat, earMat, ringMat, collarMat],
     };
   }
 
@@ -4172,7 +4553,7 @@ export class CrumbAndCupRenderer {
         rig.flowersGroup.visible = station.isActive;
       }
       if (rig.waterDisc) {
-        rig.waterDisc.position.y = station.isActive ? 0.33 : 0.29;
+        rig.waterDisc.position.y = station.isActive ? 0.31 : 0.24;
       }
       if (rig.waterRipple) {
         rig.waterRipple.visible = station.isActive;

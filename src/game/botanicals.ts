@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import {
   createContactShadowTexture,
+  createLeafTexture,
   createTerracottaTexture,
   createWoodTexture,
 } from './textures';
@@ -30,10 +31,10 @@ export class BotanicalFactory {
 
   private readonly potGeom: THREE.LatheGeometry;
   private readonly soilGeom: THREE.CylinderGeometry;
-  private readonly monsteraLeafGeom: THREE.ShapeGeometry;
+  private readonly monsteraLeafGeom: THREE.BufferGeometry;
   private readonly fernFrondGeom: THREE.BufferGeometry;
   private readonly snakeBladeGeom: THREE.BufferGeometry;
-  private readonly pothosLeafGeom: THREE.ShapeGeometry;
+  private readonly pothosLeafGeom: THREE.BufferGeometry;
   private readonly stemGeom: THREE.CylinderGeometry;
   private readonly contactShadowGeom: THREE.PlaneGeometry;
   private readonly rackPostGeom: THREE.BoxGeometry;
@@ -64,6 +65,10 @@ export class BotanicalFactory {
     const clayTex = this.trackTex(createTerracottaTexture());
     const oakTex = this.trackTex(createWoodTexture('#A87B4F', '#7B5532', 4));
     const shadowTex = this.trackTex(createContactShadowTexture());
+    const monsteraTex = this.trackTex(createLeafTexture('monstera'));
+    const fernTex = this.trackTex(createLeafTexture('fern'));
+    const snakeTex = this.trackTex(createLeafTexture('snake'));
+    const pothosTex = this.trackTex(createLeafTexture('pothos'));
 
     // Sculpted ceramic/terracotta pot with rolled rim
     const potPts = [
@@ -78,49 +83,54 @@ export class BotanicalFactory {
     this.potGeom = this.trackGeom(new THREE.LatheGeometry(potPts, 16));
     this.soilGeom = this.trackGeom(new THREE.CylinderGeometry(0.2, 0.19, 0.04, 14));
 
-    // Heart-shaped broad Monstera leaf
-    const mShape = new THREE.Shape();
-    mShape.moveTo(0, 0);
-    mShape.bezierCurveTo(0.14, 0.04, 0.18, 0.18, 0.11, 0.3);
-    mShape.bezierCurveTo(0.06, 0.37, 0.02, 0.4, 0, 0.42);
-    mShape.bezierCurveTo(-0.02, 0.4, -0.06, 0.37, -0.11, 0.3);
-    mShape.bezierCurveTo(-0.18, 0.18, -0.14, 0.04, 0, 0);
-    this.monsteraLeafGeom = this.trackGeom(new THREE.ShapeGeometry(mShape, 6));
+    // Gently cupped UV-mapped Monstera leaf card (shows crisp alpha-tested fenestration slits!)
+    const mGeo = new THREE.PlaneGeometry(0.38, 0.42, 2, 4);
+    const mPos = mGeo.attributes.position;
+    for (let i = 0; i < mPos.count; i += 1) {
+      const y = Math.max(0, mPos.getY(i) + 0.21);
+      const t = THREE.MathUtils.clamp(y / 0.42, 0, 1);
+      const x = mPos.getX(i);
+      mPos.setY(i, y);
+      mPos.setZ(i, t * t * 0.08 - Math.abs(x) * 0.12);
+    }
+    mGeo.computeVertexNormals();
+    this.monsteraLeafGeom = this.trackGeom(mGeo);
 
-    // Gently arched Boston Fern frond
-    const fernGeo = new THREE.PlaneGeometry(0.12, 0.42, 1, 5);
+    // Gently arched Boston Fern frond card (shows intricate alpha-tested pinnate leaflets!)
+    const fernGeo = new THREE.PlaneGeometry(0.24, 0.48, 1, 5);
     const fPos = fernGeo.attributes.position;
     for (let i = 0; i < fPos.count; i += 1) {
-      const y = Math.max(0, fPos.getY(i) + 0.21); // 0..0.42
-      const t = THREE.MathUtils.clamp(y / 0.42, 0, 1);
-      const taper = Math.sin(t * Math.PI) * 1.15 + 0.12;
-      fPos.setX(i, fPos.getX(i) * taper);
+      const y = Math.max(0, fPos.getY(i) + 0.24);
+      const t = THREE.MathUtils.clamp(y / 0.48, 0, 1);
       fPos.setY(i, y);
-      fPos.setZ(i, t * t * 0.16);
+      fPos.setZ(i, t * t * 0.2);
     }
     fernGeo.computeVertexNormals();
     this.fernFrondGeom = this.trackGeom(fernGeo);
 
-    // Tall upright sword-shaped Snake Plant blade
-    const snakeGeo = new THREE.PlaneGeometry(0.085, 0.56, 1, 5);
+    // Tall upright variegated Sansevieria blade card (golden rim + dark horizontal tiger bands!)
+    const snakeGeo = new THREE.PlaneGeometry(0.14, 0.58, 1, 5);
     const sPos = snakeGeo.attributes.position;
     for (let i = 0; i < sPos.count; i += 1) {
-      const y = Math.max(0, sPos.getY(i) + 0.28);
-      const t = THREE.MathUtils.clamp(y / 0.56, 0, 1);
-      const taper = 1 - Math.pow(t, 1.8) * 0.88;
-      sPos.setX(i, sPos.getX(i) * taper);
+      const y = Math.max(0, sPos.getY(i) + 0.29);
+      const t = THREE.MathUtils.clamp(y / 0.58, 0, 1);
       sPos.setY(i, y);
-      sPos.setZ(i, Math.sin(t * Math.PI) * 0.025);
+      sPos.setZ(i, Math.sin(t * Math.PI) * 0.028);
     }
     snakeGeo.computeVertexNormals();
     this.snakeBladeGeom = this.trackGeom(snakeGeo);
 
-    // Trailing heart-shaped Pothos leaf
-    const pShape = new THREE.Shape();
-    pShape.moveTo(0, 0);
-    pShape.bezierCurveTo(0.08, 0.03, 0.09, 0.12, 0, 0.19);
-    pShape.bezierCurveTo(-0.09, 0.12, -0.08, 0.03, 0, 0);
-    this.pothosLeafGeom = this.trackGeom(new THREE.ShapeGeometry(pShape, 5));
+    // Gently cupped trailing Marble Queen Pothos heart leaf card
+    const pGeo = new THREE.PlaneGeometry(0.18, 0.2, 2, 2);
+    const pPos = pGeo.attributes.position;
+    for (let i = 0; i < pPos.count; i += 1) {
+      const y = Math.max(0, pPos.getY(i) + 0.1);
+      const t = THREE.MathUtils.clamp(y / 0.2, 0, 1);
+      pPos.setY(i, y);
+      pPos.setZ(i, t * t * 0.03);
+    }
+    pGeo.computeVertexNormals();
+    this.pothosLeafGeom = this.trackGeom(pGeo);
 
     this.stemGeom = this.trackGeom(new THREE.CylinderGeometry(0.012, 0.015, 0.28, 6));
     this.contactShadowGeom = this.trackGeom(new THREE.PlaneGeometry(1, 1));
@@ -167,29 +177,33 @@ export class BotanicalFactory {
     );
     this.monsteraMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: '#2F643E',
-        roughness: 0.42,
+        map: monsteraTex,
+        alphaTest: 0.45,
+        roughness: 0.36,
         side: THREE.DoubleSide,
       }),
     );
     this.fernMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: '#4E8747',
-        roughness: 0.64,
+        map: fernTex,
+        alphaTest: 0.45,
+        roughness: 0.62,
         side: THREE.DoubleSide,
       }),
     );
     this.snakeMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: '#46744C',
-        roughness: 0.48,
+        map: snakeTex,
+        alphaTest: 0.45,
+        roughness: 0.44,
         side: THREE.DoubleSide,
       }),
     );
     this.pothosMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: '#5A9450',
-        roughness: 0.46,
+        map: pothosTex,
+        alphaTest: 0.45,
+        roughness: 0.4,
         side: THREE.DoubleSide,
       }),
     );
@@ -317,6 +331,7 @@ export class BotanicalFactory {
           leaf.rotation.x = 0.72;
           leaf.scale.setScalar(0.88 + (i % 3) * 0.16);
           leaf.castShadow = true;
+          leaf.userData.skipGtao = true;
           pivot.add(leaf);
           group.add(pivot);
         }
@@ -333,6 +348,7 @@ export class BotanicalFactory {
           frond.rotation.x = ring === 0 ? 0.68 : 0.28;
           frond.scale.setScalar(ring === 0 ? 1.08 : 0.84);
           frond.castShadow = true;
+          frond.userData.skipGtao = true;
           group.add(frond);
         }
         break;
@@ -348,6 +364,7 @@ export class BotanicalFactory {
           blade.rotation.x = 0.08 + (i % 3) * 0.05;
           blade.scale.set(1, 0.85 + (i % 3) * 0.18, 1);
           blade.castShadow = true;
+          blade.userData.skipGtao = true;
           group.add(blade);
         }
         break;
@@ -363,6 +380,7 @@ export class BotanicalFactory {
           crownLeaf.rotation.x = 1.05;
           crownLeaf.scale.setScalar(1.05);
           crownLeaf.castShadow = true;
+          crownLeaf.userData.skipGtao = true;
           group.add(crownLeaf);
         }
         for (let v = 0; v < 4; v += 1) {
@@ -377,6 +395,7 @@ export class BotanicalFactory {
             vineLeaf.rotation.y = angle + (step % 2 === 0 ? 0.35 : -0.35);
             vineLeaf.rotation.x = 2.15;
             vineLeaf.scale.setScalar(0.95 - step * 0.1);
+            vineLeaf.userData.skipGtao = true;
             group.add(vineLeaf);
           }
         }
@@ -473,21 +492,28 @@ export class BotanicalFactory {
     }
 
     const canopy = new THREE.Group();
-    canopy.position.y = 2.6 * scale;
+    canopy.position.y = 2.55 * scale;
+    // 13 organically overlapping, irregular multi-toned botanical boughs (airy natural silhouette, never blocky spheres!)
     const clusters: [number, number, number, number, number, number][] = [
-      [0, 0.65, 0, 1.9, 1.25, 0],
-      [-0.95, 0.15, 0.45, 1.45, 1.0, 1],
-      [0.98, 0.22, -0.35, 1.5, 1.05, autumnAccent ? 3 : 0],
-      [0.25, 0.2, 0.92, 1.38, 0.95, 2],
-      [-0.4, 0.35, -0.82, 1.35, 0.98, 1],
-      [-0.18, 1.15, -0.15, 1.25, 0.92, 2],
-      [0.52, 0.85, 0.42, 1.12, 0.88, autumnAccent ? 3 : 1],
+      [0, 0.72, 0, 1.55, 1.02, 0],
+      [-0.95, 0.18, 0.42, 1.24, 0.85, 1],
+      [0.98, 0.24, -0.35, 1.28, 0.88, autumnAccent ? 3 : 0],
+      [0.24, 0.2, 0.94, 1.18, 0.82, 2],
+      [-0.42, 0.34, -0.86, 1.16, 0.84, 1],
+      [-0.22, 1.22, -0.14, 1.08, 0.78, 2],
+      [0.54, 0.92, 0.42, 0.98, 0.76, autumnAccent ? 3 : 1],
+      [-0.78, 0.82, -0.38, 0.92, 0.72, 2],
+      [0.86, 0.56, 0.58, 0.88, 0.68, autumnAccent ? 3 : 2],
+      [-0.64, 0.08, 0.95, 0.84, 0.65, 0],
+      [0.44, 0.14, -0.92, 0.86, 0.68, 1],
+      [0.14, 1.46, 0.18, 0.78, 0.58, 2],
+      [-1.22, 0.42, -0.05, 0.76, 0.6, 1],
     ];
     for (const [cx, cy, cz, sx, sy, matIdx] of clusters) {
       const bough = new THREE.Mesh(this.leafClusterGeom, this.canopyMats[matIdx]);
       bough.position.set(cx * scale, cy * scale, cz * scale);
-      bough.scale.set(sx * scale, sy * scale, sx * 0.92 * scale);
-      bough.rotation.set(cx * 0.4, cy * 0.7, cz * 0.3);
+      bough.scale.set(sx * scale, sy * scale, sx * 0.88 * scale);
+      bough.rotation.set(cx * 0.5, cy * 0.8, cz * 0.4);
       bough.castShadow = true;
       bough.receiveShadow = true;
       canopy.add(bough);
@@ -498,15 +524,16 @@ export class BotanicalFactory {
   }
 
   /**
-   * Builds Leafy Corner's lush instanced wildflower meadow:
-   * ~2,200 tapered 3D grass blades + ~260 blue/cream/gold wildflowers in just 2 GPU draw calls!
+   * Builds Leafy Corner's lush tufted wildflower meadow:
+   * ~3,300 tapered 3D grass blades grouped into natural radiating 3-blade clumps
+   * + ~420 delicate blue/cream/gold wildflowers in just 2 GPU draw calls!
    */
   buildInstancedMeadow(scene: THREE.Scene): {
     grassMesh: THREE.InstancedMesh;
     flowerMesh: THREE.InstancedMesh;
   } {
-    const grassCount = 2200;
-    const flowerCount = 260;
+    const grassCount = 3300;
+    const flowerCount = 420;
 
     const grassMesh = new THREE.InstancedMesh(
       this.grassBladeGeom,
@@ -523,8 +550,8 @@ export class BotanicalFactory {
 
     const dummy = new THREE.Object3D();
     const color = new THREE.Color();
-    const grassPalette = ['#4E753B', '#5F8A44', '#6E9B4C', '#466A36', '#7DA854'];
-    const flowerPalette = ['#5BA4E6', '#74BAFA', '#FFF8E2', '#F2CC5C', '#8EC8F8'];
+    const grassPalette = ['#4A7138', '#5B8642', '#6C984A', '#426633', '#7BA652'];
+    const flowerPalette = ['#5BA4E6', '#7AC2FF', '#FFF9E6', '#F4CF5E', '#96CEFA'];
 
     const isClearOfPatio = (x: number, z: number): boolean => {
       // Keep slate patio (under cart + front terrace) and central walkway clean!
@@ -534,28 +561,39 @@ export class BotanicalFactory {
       return true;
     };
 
+    // Place organic 3-blade radiating grass clumps instead of evenly scattered single spikes!
     let placedGrass = 0;
-    let attempt = 0;
-    while (placedGrass < grassCount && attempt < grassCount * 6) {
-      attempt += 1;
-      const rx = (seededRand(attempt * 1.13) - 0.5) * 44;
-      const rz = -12 + seededRand(attempt * 2.37) * 26;
-      if (!isClearOfPatio(rx, rz)) continue;
+    let tuftSeed = 0;
+    while (placedGrass + 3 <= grassCount && tuftSeed < grassCount * 4) {
+      tuftSeed += 1;
+      const tx = (seededRand(tuftSeed * 1.13) - 0.5) * 44;
+      const tz = -12 + seededRand(tuftSeed * 2.37) * 26;
+      if (!isClearOfPatio(tx, tz)) continue;
 
-      dummy.position.set(rx, 0.01, rz);
-      dummy.rotation.set(
-        (seededRand(attempt * 3.1) - 0.5) * 0.25,
-        seededRand(attempt * 4.7) * Math.PI * 2,
-        (seededRand(attempt * 5.3) - 0.5) * 0.2,
-      );
-      const sc = 0.72 + seededRand(attempt * 6.9) * 0.92;
-      dummy.scale.set(sc, sc * (0.85 + seededRand(attempt * 7.1) * 0.45), sc);
-      dummy.updateMatrix();
-      grassMesh.setMatrixAt(placedGrass, dummy.matrix);
+      const baseScale = 0.66 + seededRand(tuftSeed * 6.9) * 0.85;
+      const baseAngle = seededRand(tuftSeed * 4.7) * Math.PI * 2;
+      for (let b = 0; b < 3; b += 1) {
+        const bladeAngle = baseAngle + (b * Math.PI * 2) / 3 + (seededRand(tuftSeed * 3 + b) - 0.5) * 0.4;
+        const offset = 0.045;
+        dummy.position.set(
+          tx + Math.cos(bladeAngle) * offset,
+          0.01,
+          tz + Math.sin(bladeAngle) * offset,
+        );
+        dummy.rotation.set(
+          0.16 + seededRand(tuftSeed * 5 + b) * 0.24,
+          bladeAngle,
+          (seededRand(tuftSeed * 7 + b) - 0.5) * 0.16,
+        );
+        const hScale = baseScale * (0.78 + seededRand(tuftSeed * 9 + b) * 0.46);
+        dummy.scale.set(baseScale * 0.88, hScale, baseScale);
+        dummy.updateMatrix();
+        grassMesh.setMatrixAt(placedGrass, dummy.matrix);
 
-      color.set(grassPalette[placedGrass % grassPalette.length]);
-      grassMesh.setColorAt(placedGrass, color);
-      placedGrass += 1;
+        color.set(grassPalette[(placedGrass + b) % grassPalette.length]);
+        grassMesh.setColorAt(placedGrass, color);
+        placedGrass += 1;
+      }
     }
     grassMesh.count = placedGrass;
     grassMesh.instanceMatrix.needsUpdate = true;
@@ -569,13 +607,13 @@ export class BotanicalFactory {
       const rz = -9.5 + seededRand(fAttempt * 11.7 + 900) * 21.5;
       if (!isClearOfPatio(rx, rz)) continue;
 
-      dummy.position.set(rx, 0.26 + seededRand(fAttempt * 13.1) * 0.14, rz);
+      dummy.position.set(rx, 0.22 + seededRand(fAttempt * 13.1) * 0.14, rz);
       dummy.rotation.set(
-        -Math.PI * 0.38 + (seededRand(fAttempt * 15.7) - 0.5) * 0.3,
+        -Math.PI * 0.36 + (seededRand(fAttempt * 15.7) - 0.5) * 0.34,
         seededRand(fAttempt * 17.3) * Math.PI * 2,
         0,
       );
-      const sc = 0.78 + seededRand(fAttempt * 19.1) * 0.65;
+      const sc = 0.72 + seededRand(fAttempt * 19.1) * 0.62;
       dummy.scale.setScalar(sc);
       dummy.updateMatrix();
       flowerMesh.setMatrixAt(placedFlowers, dummy.matrix);
