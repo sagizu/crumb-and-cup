@@ -2,6 +2,7 @@ import type {
   DayDurationSeconds,
   DayMedal,
   DayPeriod,
+  DayWeather,
   GameDifficulty,
   ItemKind,
   MenuItemKind,
@@ -72,6 +73,8 @@ export const SWEET_SPOT = {
   min: 0.68,
   max: 0.96,
   bonusCoins: 3,
+  /** Balanced per-pastry bonus on multi-item Croissant batches (4–6 per tray) so economy spans a full week! */
+  batchBonusCoins: 1,
   bonusHearts: 1,
 } as const;
 
@@ -107,8 +110,8 @@ export const MENU_PRICES: Record<MenuItemKind, number> = {
   croissant: 8,
   sourdough_loaf: 14,
   avocado_toast: 13,
-  potted_monstera: 18,
-  potted_fern: 16,
+  potted_monstera: 16,
+  potted_fern: 14,
 };
 
 const DAILY_SPECIAL_ROTATION: readonly MenuItemKind[] = [
@@ -135,8 +138,11 @@ export const COZY_BONUSES = {
   swiftTipCoins: 2,
   warmPastryTipCoins: 2,
   mistedPlantTipCoins: 2,
-  nurseryUpgradeTipCoins: 4,
+  nurseryUpgradeTipCoins: 3,
   artisanSyrupTipCoins: 3,
+  espressoMasteryTipCoins: 2,
+  gardenGazeboTipCoins: 3,
+  weatherMatchTipCoins: 2,
   dailySpecialCoins: 2,
   comboTipCoins: 3,
   comboBonusHearts: 2,
@@ -147,13 +153,84 @@ export const COZY_BONUSES = {
   vipTipCoins: 25,
   vipBonusHearts: 4,
   spillCleanCoins: 3,
-  orderBoardTipCoins: 1,
+  orderBoardTipCoins: 2,
   /** Generous base patience window before a solo guest politely waves goodbye (scales +18s per extra party item!) */
   politeLeaveSec: 70,
   extraItemPatienceSec: 18,
   /** Customer enjoy time at a picnic table (~26s so tables stay lively & dirty trays build steady flow) */
   tableEnjoyDurationSec: 26,
 } as const;
+
+export interface CafeReputationTier {
+  stars: 1 | 2 | 3 | 4 | 5;
+  title: string;
+  minHearts: number;
+  nextHearts: number | null;
+  tipBonus: number;
+  maxCustomers: number;
+}
+
+/** Cozy Hearts (♥) drive your Café's 1★ → 5★ Reputation, increasing party tips & courtyard capacity! */
+export const REPUTATION_TIERS: readonly CafeReputationTier[] = [
+  { stars: 1, title: 'Neighborhood Cart', minHearts: 0, nextHearts: 45, tipBonus: 0, maxCustomers: 6 },
+  { stars: 2, title: 'Sunlit Patio', minHearts: 45, nextHearts: 135, tipBonus: 1, maxCustomers: 7 },
+  { stars: 3, title: 'Botanical Bistro', minHearts: 135, nextHearts: 270, tipBonus: 2, maxCustomers: 7 },
+  { stars: 4, title: 'Garden Landmark', minHearts: 270, nextHearts: 450, tipBonus: 3, maxCustomers: 8 },
+  { stars: 5, title: 'Five-Star Oasis', minHearts: 450, nextHearts: null, tipBonus: 4, maxCustomers: 8 },
+] as const;
+
+export function getReputationForHearts(cozyHearts: number): CafeReputationTier {
+  let current = REPUTATION_TIERS[0];
+  for (const tier of REPUTATION_TIERS) {
+    if (cozyHearts >= tier.minHearts) {
+      current = tier;
+    }
+  }
+  return current;
+}
+
+export interface DayWeatherMeta {
+  kind: DayWeather;
+  icon: string;
+  label: string;
+  shortTag: string;
+  bonusNote: string;
+  favoredItems: readonly MenuItemKind[];
+}
+
+export const DAY_WEATHER_META: Record<DayWeather, DayWeatherMeta> = {
+  sunny: {
+    kind: 'sunny',
+    icon: '☀️',
+    label: 'Sunlit Garden',
+    shortTag: 'Sunny',
+    bonusNote: 'Balanced sunny garden orders all day.',
+    favoredItems: [],
+  },
+  breezy_market: {
+    kind: 'breezy_market',
+    icon: '🌿',
+    label: 'Botanical Market Day',
+    shortTag: 'Market Day',
+    bonusNote: '+2c bonus on Iced Drinks & Botanical Nursery plants!',
+    favoredItems: ['iced_latte', 'iced_matcha', 'potted_monstera', 'potted_fern'],
+  },
+  cozy_drizzle: {
+    kind: 'cozy_drizzle',
+    icon: '🌦️',
+    label: 'Cozy Drizzle',
+    shortTag: 'Cozy Rain',
+    bonusNote: '+2c warmth bonus on Hot Coffees & Fresh Bakery!',
+    favoredItems: ['espresso_cup', 'latte_cup', 'caramel_latte', 'croissant', 'sourdough_loaf'],
+  },
+};
+
+export function getWeatherForDay(dayNumber: number): DayWeather {
+  const mod = Math.max(0, dayNumber - 1) % 3;
+  if (mod === 1) return 'breezy_market';
+  if (mod === 2) return 'cozy_drizzle';
+  return 'sunny';
+}
 
 export interface DailyGoalTargets {
   bronze: number;
@@ -165,17 +242,20 @@ export interface DailyGoalTargets {
 export function getDailyGoalTargets(
   dayNumber: number,
   difficulty: GameDifficulty,
+  dayDurationSeconds: DayDurationSeconds = DEFAULT_DAY_DURATION,
 ): DailyGoalTargets {
   const dayBump = Math.min(6, Math.max(0, dayNumber - 1) * 2);
   const diffBump = difficulty === 'bustling' ? 2 : 0;
+  const durScale =
+    dayDurationSeconds >= 480 ? 1.85 : dayDurationSeconds >= 300 ? 1.32 : 1.0;
   return {
-    bronze: 6 + dayBump + diffBump,
-    silver: 10 + dayBump + diffBump,
-    gold: 14 + dayBump + diffBump,
+    bronze: Math.round((6 + dayBump + diffBump) * durScale),
+    silver: Math.round((10 + dayBump + diffBump) * durScale),
+    gold: Math.round((14 + dayBump + diffBump) * durScale),
     rewards: {
       bronze: 15,
-      silver: 30,
-      gold: 55,
+      silver: 25,
+      gold: 45,
     },
   };
 }
@@ -589,7 +669,7 @@ export const INITIAL_STATIONS: readonly StationBlueprint[] = [
     h: 64,
     solid: true,
   },
-  // 3 Wooden Picnic Tables in the sunny yard
+  // 3 Wooden Picnic Tables in the sunny yard (spaced cleanly so Table 4 has >=48px clearance on all 4 sides!)
   {
     id: 'table_1',
     kind: 'picnic_table',
@@ -604,8 +684,8 @@ export const INITIAL_STATIONS: readonly StationBlueprint[] = [
     id: 'table_2',
     kind: 'picnic_table',
     label: 'Picnic Table 2',
-    x: 558,
-    y: 524,
+    x: 524,
+    y: 506,
     w: 164,
     h: 94,
     solid: true,
@@ -614,7 +694,7 @@ export const INITIAL_STATIONS: readonly StationBlueprint[] = [
     id: 'table_3',
     kind: 'picnic_table',
     label: 'Picnic Table 3',
-    x: 930,
+    x: 954,
     y: 492,
     w: 164,
     h: 94,
@@ -670,8 +750,8 @@ export const EXTRA_PICNIC_TABLE_BLUEPRINT: StationBlueprint = {
   id: 'table_4',
   kind: 'picnic_table',
   label: 'Picnic Table 4',
-  x: 752,
-  y: 606,
+  x: 742,
+  y: 558,
   w: 164,
   h: 94,
   solid: true,
@@ -691,32 +771,34 @@ export const UPGRADE_CATALOG: readonly UpgradeDefinition[] = [
     id: 'order_board',
     name: 'Digital Order Board',
     icon: '📟',
-    price: 140,
+    price: 160,
     description:
-      'Mounts an Overcooked-style live Order Ticket Rail & 3D cart screen highlighting held matches (+1 coin per order).',
+      'Upgrades the live Order Ticket Rail with P1/P2 color-coded held match tags, 3D cart screen & +2c per order!',
     category: 'equipment',
   },
   {
     id: 'lush_planters',
     name: 'Botanical Herb Corner',
     icon: '🌿',
-    price: 150,
-    description: 'Adds blooming garden greenery and doubles daily Cozy Hearts from watering herbs.',
+    price: 190,
+    description:
+      'Adds blooming garden greenery and doubles daily Cozy Hearts from watering herbs (faster 5★ Reputation!).',
     category: 'yard',
   },
   {
     id: 'deluxe_dog_station',
     name: 'Cozy Pup Treat Corner',
     icon: '🐾',
-    price: 160,
-    description: 'Adds a dog cushion & treat jar by the water bowl (+2 Cozy Hearts from happy pups).',
+    price: 210,
+    description:
+      'Adds a dog cushion & treat jar by the water bowl (+2 Cozy Hearts from happy pups toward 5★ Reputation!).',
     category: 'yard',
   },
   {
     id: 'artisan_syrups',
     name: 'House-Made Syrup Bar',
     icon: '🍮',
-    price: 180,
+    price: 240,
     description:
       'Stocks small-batch organic vanilla & salted caramel syrups (+3 bonus coins & +1♥ per Caramel Latte!).',
     category: 'equipment',
@@ -725,7 +807,7 @@ export const UPGRADE_CATALOG: readonly UpgradeDefinition[] = [
     id: 'faster_grinder',
     name: 'Precision Burr Grinder',
     icon: '⚙️',
-    price: 190,
+    price: 280,
     description:
       'Grinds 40% faster, speeds Espresso brew, and expands Coffee Bean & Milk hoppers.',
     category: 'equipment',
@@ -734,32 +816,32 @@ export const UPGRADE_CATALOG: readonly UpgradeDefinition[] = [
     id: 'umbrella_canopy',
     name: 'Cream Linen Umbrellas',
     icon: '⛱️',
-    price: 220,
+    price: 310,
     description: 'Adds cozy shaded umbrellas to every picnic table (+1 bonus coin per seated party).',
-    category: 'yard',
-  },
-  {
-    id: 'nursery_expansion',
-    name: 'Boutique Plant Nursery+',
-    icon: '🪴',
-    price: 260,
-    description:
-      'Doubles Nursery shelf capacity (4 → 8) and adds gold-twine boutique wrap (+4 bonus coins per plant sold!).',
     category: 'yard',
   },
   {
     id: 'extra_trays',
     name: 'Extra Oak Trays Set',
     icon: '🍽️',
-    price: 240,
+    price: 340,
     description: 'Expands your clean dine-in serving tray stack from 4 to 7 for busy Rush Hours!',
     category: 'equipment',
+  },
+  {
+    id: 'nursery_expansion',
+    name: 'Boutique Plant Nursery+',
+    icon: '🪴',
+    price: 380,
+    description:
+      'Doubles Nursery shelf capacity (4 → 8) and adds gold-twine boutique wrap (+3 bonus coins per plant sold!).',
+    category: 'yard',
   },
   {
     id: 'bigger_oven',
     name: 'Artisan Double-Stone Oven',
     icon: '🔥',
-    price: 320,
+    price: 440,
     description: 'Bakes faster, yields 6 Croissants per tray, expands Display to 12 & bigger flour bin.',
     category: 'equipment',
   },
@@ -767,17 +849,35 @@ export const UPGRADE_CATALOG: readonly UpgradeDefinition[] = [
     id: 'extra_table',
     name: '4th Wooden Picnic Table',
     icon: '🪑',
-    price: 360,
+    price: 480,
     description: 'Adds a 4th oak picnic table to the yard — freely movable in Decor Mode!',
     category: 'yard',
+  },
+  {
+    id: 'espresso_mastery',
+    name: 'Dual-Boiler Espresso Pro',
+    icon: '☕',
+    price: 560,
+    description:
+      'Tier-2 barista upgrade: steams milk 30% faster and adds +2c craft bonus to every Espresso, Latte & Caramel Latte!',
+    category: 'equipment',
   },
   {
     id: 'busboy_helper',
     name: 'Hire Busboy Helper (Nadav)',
     icon: '🧹',
-    price: 480,
+    price: 620,
     description:
-      'Hires a cheerful yard helper who clears dirty trays from picnic tables and washes them at the Sink for you!',
+      'Hires a cheerful yard helper who clears the oldest dirty trays across all tables and chains washes at the Sink!',
+    category: 'yard',
+  },
+  {
+    id: 'garden_gazebo',
+    name: 'Botanical Courtyard Pavilion',
+    icon: '🏡',
+    price: 740,
+    description:
+      'Tier-2 prestige upgrade: elevates your garden into a destination café (+3c & +1♥ on every seated dine-in party!).',
     category: 'yard',
   },
 ] as const;

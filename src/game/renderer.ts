@@ -187,7 +187,8 @@ interface ParticleSlot {
   mat: THREE.MeshStandardMaterial;
 }
 
-// Reusable lighting color stops — Leafy Corner deep earthy daylight & golden-hour warmth
+// Reusable lighting color stops — Leafy Corner deep earthy daylight, cozy drizzle & golden-hour warmth
+const DRIZZLE_TINT = new THREE.Color('#9CB2BD');
 const SUN_MORNING = new THREE.Color('#FFEAC6');
 const SUN_MIDDAY = new THREE.Color('#FFF2DA');
 const SUN_GOLDEN = new THREE.Color('#FFA954');
@@ -808,14 +809,23 @@ export class CrumbAndCupRenderer {
       this.renderer.toneMappingExposure = THREE.MathUtils.lerp(0.98, 0.94, k);
     }
 
+    if (state.weather === 'cozy_drizzle') {
+      this.sunLight.intensity *= 0.72;
+      this.sunLight.color.lerp(DRIZZLE_TINT, 0.25);
+      this.hemiLight.color.lerp(DRIZZLE_TINT, 0.35);
+      this.bgColor.lerp(DRIZZLE_TINT, 0.32);
+      this.skyDomeMat.color.lerp(DRIZZLE_TINT, 0.4);
+    }
+
     if (this.scene.fog instanceof THREE.Fog) {
       this.scene.fog.color.copy(this.bgColor);
     }
 
     // Practical Edison Pendant Lamps & 17:30 String Lights glowing warmly inside the shaded awning!
     const t = state.timeElapsed;
-    const pendantEmissive = state.garlandsOn ? 2.6 : 1.15;
-    const pendantLightPow = state.garlandsOn ? 2.55 : 1.45;
+    const cozyGlow = state.garlandsOn || state.weather === 'cozy_drizzle';
+    const pendantEmissive = state.garlandsOn ? 2.6 : cozyGlow ? 1.85 : 1.15;
+    const pendantLightPow = state.garlandsOn ? 2.55 : cozyGlow ? 2.05 : 1.45;
     for (let i = 0; i < this.pendantBulbMats.length; i += 1) {
       this.pendantBulbMats[i].emissiveIntensity =
         pendantEmissive + Math.sin(t * 2.2 + i * 1.1) * 0.08;

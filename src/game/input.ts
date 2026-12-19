@@ -81,9 +81,10 @@ export class InputManager {
       code === 'ArrowLeft' ||
       code === 'ArrowRight' ||
       code === 'Space' ||
-      code === 'Enter'
+      code === 'Enter' ||
+      code === 'Slash'
     ) {
-      // Prevent Enter/Space from accidentally clicking a focused HUD button (e.g. Mute!) during gameplay
+      // Prevent Enter/Space from clicking focused HUD buttons and prevent Slash from opening Firefox Quick Find!
       event.preventDefault();
     }
     if (!this.keysDown.has(code)) {

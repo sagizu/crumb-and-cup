@@ -19,6 +19,8 @@ import {
   getDayPeriod,
   getEffectiveSpawnInterval,
   getPicnicTableSeats,
+  getReputationForHearts,
+  getWeatherForDay,
   isRushHourTime,
 } from './config';
 import {
@@ -308,7 +310,7 @@ describe('Crumb & Cup — Engine & Sprint 5 Overcooked × Leafy Corner', () => {
   it('supports dogs (petting & water bowl), plant watering, upgrades, decor safety, and save/load round-trip', () => {
     const state = createInitialState();
     state.isOpen = false;
-    state.coins = 1200;
+    state.coins = 1600;
     state.dayNumber = 3;
     setDayDuration(state, 300);
 
@@ -451,7 +453,7 @@ describe('Crumb & Cup — Engine & Sprint 5 Overcooked × Leafy Corner', () => {
     // 1. Unlock Digital Order Board upgrade (140 coins)
     expect(buyUpgrade(state, 'order_board')).toBe(true);
     expect(hasUpgrade(state, 'order_board')).toBe(true);
-    expect(state.coins).toBe(60);
+    expect(state.coins).toBe(40);
 
     // 2. Obstacle-free A* pathfinding routes AROUND picnic tables (never cutting straight through table interiors!)
     const table2 = state.stations.find((s) => s.id === 'table_2')!;
@@ -650,7 +652,7 @@ describe('Crumb & Cup — Engine & Sprint 5 Overcooked × Leafy Corner', () => {
     p1.heldItem = null;
 
     // 5. Hire Autonomous 3D Busboy Helper ("Nadav") -> clears dirty_tray off table_1 -> washes at Sink -> restores cleanTrays!
-    state.coins = 600;
+    state.coins = 700;
     expect(buyUpgrade(state, 'busboy_helper')).toBe(true);
     expect(state.busboy).not.toBeNull();
     const table1 = state.stations.find((s) => s.id === 'table_1')!;
@@ -1069,5 +1071,136 @@ describe('Crumb & Cup — Engine & Sprint 5 Overcooked × Leafy Corner', () => {
     const saved = serializeSaveState(state);
     const reloaded = createInitialState({ savedData: saved });
     expect(reloaded.settings.hapticsEnabled).toBe(false);
+  });
+
+  it('fixes Sprint 16 marathon bugs: oldest-dirty Busboy fairness + southern fence bounds, pinch-free table_4, morning player reset, safe open_sign & cold sourdough non-reheat', () => {
+    const state = createInitialState({ cameraMode: 'isometric' });
+    state.isOpen = false;
+    state.coins = 2000;
+    expect(buyUpgrade(state, 'extra_table')).toBe(true);
+    expect(buyUpgrade(state, 'busboy_helper')).toBe(true);
+
+    // 1. table_4 has >= 48px clearance from table_2, table_3, and YARD_BOUNDS.maxY (zero 40px player pinch!)
+    const t2 = state.stations.find((s) => s.id === 'table_2')!;
+    const t3 = state.stations.find((s) => s.id === 'table_3')!;
+    const t4 = state.stations.find((s) => s.id === 'table_4')!;
+    expect(t4.x - (t2.x + t2.w)).toBeGreaterThanOrEqual(48);
+    expect(t3.x - (t4.x + t4.w)).toBeGreaterThanOrEqual(48);
+    expect(YARD_BOUNDS.maxY - (t4.y + t4.h)).toBeGreaterThanOrEqual(48);
+
+    // 2. Busboy prioritizes oldest dirty table (table_4 dirtySince=10 before table_1 dirtySince=40) and NEVER crosses southern fence!
+    const t1 = state.stations.find((s) => s.id === 'table_1')!;
+    t1.item = { kind: 'dirty_tray' };
+    t1.dirtySince = 40;
+    t4.item = { kind: 'dirty_tray' };
+    t4.dirtySince = 10;
+    state.cleanTrays = 2;
+
+    stepGame(state, emptyInput(), 0.05);
+    expect(state.busboy?.targetTableId).toBe('table_4');
+
+    let maxBusboyY = 0;
+    for (let s = 0; s < 35 * 20; s += 1) {
+      stepGame(state, emptyInput(), 0.05);
+      if (state.busboy && state.busboy.y > maxBusboyY) {
+        maxBusboyY = state.busboy.y;
+      }
+    }
+    expect(t4.item).toBeNull();
+    expect(t1.item).toBeNull();
+    expect(state.cleanTrays).toBe(4);
+    expect(maxBusboyY).toBeLessThanOrEqual(YARD_BOUNDS.maxY + 2);
+
+    // 3. Safe 2-step open_sign: pressing Action 2 while OPEN flips to CLOSED without ending the day!
+    state.isOpen = true;
+    const sign = state.stations.find((s) => s.id === 'open_sign')!;
+    const p1 = state.players[0];
+    p1.x = sign.x + sign.w + 18;
+    p1.y = sign.y + sign.h * 0.5;
+    p1.facingX = -1;
+    p1.facingY = 0;
+    const secIn = emptyInput();
+    secIn.p1.secondaryActionPressed = true;
+    stepGame(state, secIn, 0.016);
+    expect(state.isOpen).toBe(false);
+    expect(state.dayEnded).toBe(false);
+
+    // Pressing Action 2 again while CLOSED wraps up the day cleanly!
+    stepGame(state, secIn, 0.016);
+    expect(state.dayEnded).toBe(true);
+
+    // 4. startNextDay() resets players back behind the cart counter & rotates Daily Weather!
+    startNextDay(state);
+    expect(state.players[0].x).toBe(478);
+    expect(state.players[0].y).toBe(256);
+    expect(state.players[1].x).toBe(796);
+    expect(state.players[1].y).toBe(256);
+    expect(state.weather).toBe(getWeatherForDay(state.dayNumber));
+
+    // 5. Cold sourdough sliced on prep_board stays cool (never magically reheats into double Warm Oven toasts!)
+    const prep = state.stations.find((s) => s.id === 'prep_board')!;
+    p1.x = prep.x + prep.w * 0.5;
+    p1.y = prep.y - 20;
+    p1.facingX = 0;
+    p1.facingY = 1;
+    p1.heldItem = { kind: 'sourdough_loaf', warm: false };
+    const sliceIn = emptyInput();
+    sliceIn.p1.actionPressed = true;
+    stepGame(state, sliceIn, 0.016);
+    advanceTime(state, PROCESS_TIMES.sliceAvoToast + 0.2);
+    expect(prep.item?.kind).toBe('avocado_toast');
+    expect(prep.item?.warm).toBe(false);
+  });
+
+  it('rewards Cozy Hearts with 1★->5★ Café Reputation tips & capacity, respects Espresso Sweet-Spot vs F, and diversifies Couple/Family menus', () => {
+    const state = createInitialState({ cameraMode: 'first_person' });
+    state.isOpen = false;
+    expect(getReputationForHearts(0).stars).toBe(1);
+    expect(getReputationForHearts(50).stars).toBe(2);
+    expect(getReputationForHearts(500).stars).toBe(5);
+    expect(getReputationForHearts(500).maxCustomers).toBe(8);
+    expect(getDailyGoalTargets(1, 'cozy', 480).gold).toBeGreaterThan(
+      getDailyGoalTargets(1, 'cozy', 210).gold,
+    );
+
+    // Espresso Sweet Spot must NOT hijack F when pumping Caramel Syrup!
+    const espresso = state.stations.find((s) => s.id === 'espresso')!;
+    const p1 = state.players[0];
+    p1.x = espresso.x + espresso.w * 0.5;
+    p1.y = espresso.y + espresso.h + 18;
+    p1.yaw = Math.PI;
+    p1.facingX = 0;
+    p1.facingY = -1;
+    espresso.progress = 0.8;
+    espresso.processDuration = 3.0;
+    espresso.processingOutput = 'espresso_cup';
+    p1.heldItem = { kind: 'latte_cup', warm: true };
+
+    const pumpF = emptyInput();
+    pumpF.p1.secondaryActionPressed = true;
+    stepGame(state, pumpF, 0.016);
+    expect(p1.heldItem?.kind).toBe('caramel_latte');
+    expect(espresso.processingOutput).toBe('espresso_cup'); // Brew deck stayed intact!
+
+    // Meanwhile Q (Action 1) MUST pull the Espresso Sweet Spot into ★ Perfect even while side wand is idle!
+    p1.heldItem = null;
+    const pullQ = emptyInput();
+    pullQ.p1.actionPressed = true;
+    stepGame(state, pullQ, 0.016);
+    expect(espresso.item?.kind).toBe('espresso_cup');
+    expect(espresso.item?.perfect).toBe(true);
+
+    // Couple & Family spawns now cover diverse drinks, brunch & nursery plants across the menu!
+    const orderedKinds = new Set<string>();
+    for (let k = 0; k < 18; k += 1) {
+      state.customers = [];
+      const c = spawnCustomer(state);
+      if (c) {
+        for (const entry of c.orderItems) {
+          orderedKinds.add(entry.item);
+        }
+      }
+    }
+    expect(orderedKinds.size).toBeGreaterThanOrEqual(8);
   });
 });

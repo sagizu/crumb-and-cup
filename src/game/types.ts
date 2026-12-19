@@ -26,6 +26,8 @@ export type DayMedal = 'none' | 'bronze' | 'silver' | 'gold';
 
 export type DayPeriod = 'morning' | 'midday' | 'afternoon' | 'sunset';
 
+export type DayWeather = 'sunny' | 'breezy_market' | 'cozy_drizzle';
+
 export type StationKind =
   | 'grinder'
   | 'espresso'
@@ -111,6 +113,8 @@ export interface StationState {
   processingOutput: ItemKind | null;
   /** Preserves ★ Artisan Perfect status across multi-stage stations (e.g. Dough -> Oven, Espresso -> Latte/Iced Latte) */
   processingPerfect?: boolean;
+  /** Preserves Warm Oven freshness across multi-stage prep (e.g. Sourdough -> Avocado Toast) */
+  processingWarm?: boolean;
   /** Built-in milk steam wand progress on the merged Espresso & Steam Bar (0..1) */
   steamProgress: number;
   /** Duration of active milk steaming on the side wand (0 when idle) */
@@ -129,6 +133,8 @@ export interface StationState {
   actionPulse: number;
   /** Station-specific cozy state (e.g., watered planter, filled dog bowl, open sign) */
   isActive: boolean;
+  /** Simulation timestamp when a dirty tray was left on this picnic table (for oldest-first Busboy clearing!) */
+  dirtySince?: number;
 }
 
 export type CustomerPhase =
@@ -385,7 +391,9 @@ export type UpgradeId =
   | 'deluxe_dog_station'
   | 'busboy_helper'
   | 'nursery_expansion'
-  | 'artisan_syrups';
+  | 'artisan_syrups'
+  | 'espresso_mastery'
+  | 'garden_gazebo';
 
 export type YardPropKind =
   | 'olive_pot'
@@ -470,8 +478,10 @@ export interface InitialStateOptions extends Partial<GameSettings> {
 export interface GameState {
   timeElapsed: number;
   dayNumber: number;
-  /** Rotating menu item earning +3 bonus coins today */
+  /** Rotating menu item earning bonus coins today */
   dailySpecial: MenuItemKind;
+  /** Daily cozy weather/event theme shaping ambiance and guest cravings */
+  weather: DayWeather;
   /** In-game clock in minutes since midnight: 420 (07:00) -> 1140 (19:00) */
   dayTimeMinutes: number;
   /** True once 19:00 is reached (or day wrapped early via Open/Closed sign) */

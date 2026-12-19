@@ -5,6 +5,7 @@ import {
   DAY_DURATION_LABELS,
   DAY_DURATION_OPTIONS,
   DAY_WAVES,
+  DAY_WEATHER_META,
   ITEM_LABELS,
   MENU_PRICES,
   UPGRADE_CATALOG,
@@ -12,6 +13,8 @@ import {
   formatClockTime,
   getDailyGoalTargets,
   getDayPeriod,
+  getReputationForHearts,
+  getWeatherForDay,
 } from '../game/config';
 import {
   buyUpgrade,
@@ -44,6 +47,7 @@ import type {
   CameraMode,
   DayDurationSeconds,
   DayMedal,
+  DayWeather,
   GameDifficulty,
   GameState,
   HeldItem,
@@ -96,6 +100,7 @@ function mapSoundToHaptic(kind: SoundEventKind): HapticPreset | null {
 interface HudSnapshot {
   dayNumber: number;
   dailySpecial: MenuItemKind;
+  weather: DayWeather;
   clockText: string;
   periodLabel: string;
   garlandsOn: boolean;
@@ -238,6 +243,7 @@ export function App() {
     return {
       dayNumber: s.dayNumber,
       dailySpecial: s.dailySpecial,
+      weather: s.weather,
       clockText: formatClockTime(s.dayTimeMinutes),
       periodLabel: DAY_WAVES[getDayPeriod(s.dayTimeMinutes)].label,
       garlandsOn: s.garlandsOn,
@@ -503,6 +509,7 @@ export function App() {
             prev.clockText === clockText &&
             prev.periodLabel === periodLabel &&
             prev.dailySpecial === state.dailySpecial &&
+            prev.weather === state.weather &&
             prev.garlandsOn === state.garlandsOn &&
             prev.dayEnded === state.dayEnded &&
             prev.decorMode === state.decorMode &&
@@ -530,6 +537,7 @@ export function App() {
           return {
             dayNumber: state.dayNumber,
             dailySpecial: state.dailySpecial,
+            weather: state.weather,
             clockText,
             periodLabel,
             garlandsOn: state.garlandsOn,
@@ -802,6 +810,7 @@ export function App() {
             tickets={orderTickets}
             p1Held={heldKinds[0]}
             p2Held={heldKinds[1]}
+            orderBoardOwned={hud.purchasedUpgrades.includes('order_board')}
             layoutMode={
               cameraMode === 'first_person'
                 ? splitLayout === 'horizontal'
@@ -836,9 +845,33 @@ export function App() {
           <div className="hud-pill" aria-label="Coins">
             <span>🪙 {hud.coins}</span>
           </div>
-          <div className="hud-pill" aria-label="Cozy Hearts">
-            <span>♥ {hud.cozyHearts}</span>
-          </div>
+          {(() => {
+            const rep = getReputationForHearts(hud.cozyHearts);
+            const nextHint = rep.nextHearts
+              ? `${hud.cozyHearts}/${rep.nextHearts} ♥ to ${rep.stars + 1}★`
+              : 'Max 5★ Prestige!';
+            return (
+              <div
+                className="hud-pill rep-pill"
+                aria-label="Cozy Hearts and Café Reputation"
+                title={`${rep.stars}★ ${rep.title} (+${rep.tipBonus}c/order · ${rep.maxCustomers} max guests) · ${nextHint}`}
+              >
+                <span>
+                  ♥ {hud.cozyHearts} · <strong className="rep-stars">{rep.stars}★</strong>
+                </span>
+              </div>
+            );
+          })()}
+          {hud.weather !== 'sunny' && (
+            <div
+              className="hud-pill weather-pill"
+              title={DAY_WEATHER_META[hud.weather].bonusNote}
+            >
+              <span>
+                {DAY_WEATHER_META[hud.weather].icon} {DAY_WEATHER_META[hud.weather].shortTag}
+              </span>
+            </div>
+          )}
           <div
             className={`hud-pill${hud.cleanTrays <= 1 ? ' tray-low-pill' : ''}`}
             aria-label="Clean Serving Trays"
@@ -849,7 +882,7 @@ export function App() {
             </span>
           </div>
           {(() => {
-            const goals = getDailyGoalTargets(hud.dayNumber, difficulty);
+            const goals = getDailyGoalTargets(hud.dayNumber, difficulty, dayDuration);
             const nextGoal =
               hud.dailyServed < goals.bronze
                 ? goals.bronze
@@ -876,11 +909,13 @@ export function App() {
               </div>
             );
           })()}
-          <div className="hud-pill special-pill" aria-label="Daily Special">
-            <span>
-              ★ {ITEM_LABELS[hud.dailySpecial]} (+{COZY_BONUSES.dailySpecialCoins})
-            </span>
-          </div>
+          {hud.isOpen && (
+            <div className="hud-pill special-pill" aria-label="Daily Special">
+              <span>
+                ★ {ITEM_LABELS[hud.dailySpecial]} (+{COZY_BONUSES.dailySpecialCoins})
+              </span>
+            </div>
+          )}
           {!hud.isOpen && !hud.dayEnded && (
             <button
               type="button"
@@ -890,7 +925,7 @@ export function App() {
                 handleWrapUpEarly();
               }}
             >
-              Wrap Up Day
+              Wrap Up
             </button>
           )}
           {hud.connectedGamepads > 0 && (
@@ -1041,7 +1076,9 @@ export function App() {
                   </div>
                 </div>
                 {(() => {
-                  const goals = getDailyGoalTargets(hud.dayNumber, difficulty);
+                  const goals = getDailyGoalTargets(hud.dayNumber, difficulty, dayDuration);
+                  const rep = getReputationForHearts(hud.cozyHearts);
+                  const nextWeather = DAY_WEATHER_META[getWeatherForDay(hud.dayNumber + 1)];
                   const medalLabel =
                     hud.dailyMedal === 'gold'
                       ? '🥇 Gold Service Medal!'
@@ -1051,12 +1088,30 @@ export function App() {
                           ? '🥉 Bronze Service Medal!'
                           : '🎯 Daily Goal Progress';
                   return (
-                    <div className="medal-summary-bar">
-                      <strong>{medalLabel}</strong>
-                      <span>
-                        Bronze {goals.bronze} · Silver {goals.silver} · Gold {goals.gold}
-                      </span>
-                    </div>
+                    <>
+                      <div className="medal-summary-bar">
+                        <strong>{medalLabel}</strong>
+                        <span>
+                          Bronze {goals.bronze} · Silver {goals.silver} · Gold {goals.gold}
+                        </span>
+                      </div>
+                      <div className="reputation-summary-bar">
+                        <div>
+                          <strong>
+                            {'★'.repeat(rep.stars)} {rep.title}
+                          </strong>{' '}
+                          <span>
+                            (+{rep.tipBonus}c/order · {rep.maxCustomers} max guests)
+                          </span>
+                        </div>
+                        <span>
+                          {rep.nextHearts
+                            ? `${hud.cozyHearts}/${rep.nextHearts} ♥ to ${rep.stars + 1}★`
+                            : 'Max 5★ Oasis!'}
+                          {' · '}Tomorrow: {nextWeather.icon} {nextWeather.shortTag}
+                        </span>
+                      </div>
+                    </>
                   );
                 })()}
                 {hud.criticReview && (

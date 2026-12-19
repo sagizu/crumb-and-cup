@@ -3,7 +3,7 @@ import type { GameState, Rect, Vec2 } from './types';
 
 const CELL_SIZE = 32;
 const GRID_COLS = Math.ceil(WORLD_WIDTH / CELL_SIZE); // 40
-const GRID_ROWS = Math.ceil((WORLD_HEIGHT + 48) / CELL_SIZE); // 27 (covers exit apron y=828)
+const GRID_ROWS = Math.ceil((WORLD_HEIGHT + 48) / CELL_SIZE); // 26 (rows 0..25 covering exit apron y < 832)
 const TOTAL_CELLS = GRID_COLS * GRID_ROWS;
 const OBSTACLE_PAD = 14;
 
@@ -86,10 +86,19 @@ export function getYardObstacleRects(
 function buildBlockedGrid(rects: readonly Rect[]): void {
   blockedGrid.fill(0);
 
-  // Keep yard perimeter trees tidy (except southern entrance gate around center!)
+  // Keep yard perimeter fences & outer trees solid (leaving ONLY the southern center gate x ∈ [512..768] open!)
   for (let col = 0; col < GRID_COLS; col += 1) {
     blockedGrid[cellIndex(col, 0)] = 1;
     blockedGrid[cellIndex(col, 1)] = 1;
+    if (col < 16 || col > 23) {
+      for (let row = 22; row < GRID_ROWS; row += 1) {
+        blockedGrid[cellIndex(col, row)] = 1;
+      }
+    }
+  }
+  for (let row = 0; row < GRID_ROWS; row += 1) {
+    blockedGrid[cellIndex(0, row)] = 1;
+    blockedGrid[cellIndex(GRID_COLS - 1, row)] = 1;
   }
 
   for (const r of rects) {
