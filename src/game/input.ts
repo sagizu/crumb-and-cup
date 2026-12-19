@@ -28,6 +28,26 @@ const HAPTIC_PROFILES: Record<
 const GAMEPAD_DEADZONE = 0.24;
 const GAMEPAD_LOOK_DEADZONE = 0.18;
 
+export interface UiNavSnapshot {
+  startPressed: boolean;
+  confirmPressed: boolean;
+  cancelPressed: boolean;
+  quickNextDayPressed: boolean;
+  tabPrevPressed: boolean;
+  tabNextPressed: boolean;
+  dirX: -1 | 0 | 1;
+  dirY: -1 | 0 | 1;
+}
+
+interface UiPadLatch {
+  startDown: boolean;
+  confirmDown: boolean;
+  cancelDown: boolean;
+  nextDayDown: boolean;
+  tabPrevDown: boolean;
+  tabNextDown: boolean;
+}
+
 interface PadLatch {
   pickupDown: boolean;
   actionDown: boolean;
@@ -57,11 +77,23 @@ export class InputManager {
     { pickupDown: false, actionDown: false, secondaryDown: false, quickTurnDown: false },
     { pickupDown: false, actionDown: false, secondaryDown: false, quickTurnDown: false },
   ];
+  private readonly uiLatch: UiPadLatch = {
+    startDown: false,
+    confirmDown: false,
+    cancelDown: false,
+    nextDayDown: false,
+    tabPrevDown: false,
+    tabNextDown: false,
+  };
+  private uiDirHeldX: -1 | 0 | 1 = 0;
+  private uiDirHeldY: -1 | 0 | 1 = 0;
+  private uiRepeatTimer = 0;
   private readonly lastMode: [InputMode, InputMode] = ['keyboard', 'keyboard'];
   private mouseDeltaX = 0;
   private mouseDeltaY = 0;
   private mousePickupQueued = false;
   private mouseActionQueued = false;
+  private mouseSecondaryQueued = false;
   private attached = false;
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
@@ -110,6 +142,9 @@ export class InputManager {
     if (typeof document === 'undefined' || !document.pointerLockElement) return;
     if (event.button === 0) {
       this.mousePickupQueued = true;
+    } else if (event.button === 1) {
+      event.preventDefault();
+      this.mouseSecondaryQueued = true;
     } else if (event.button === 2) {
       this.mouseActionQueued = true;
     }
@@ -128,6 +163,7 @@ export class InputManager {
     this.mouseDeltaY = 0;
     this.mousePickupQueued = false;
     this.mouseActionQueued = false;
+    this.mouseSecondaryQueued = false;
   };
 
   attach(): void {
@@ -155,6 +191,7 @@ export class InputManager {
     this.mouseDeltaY = 0;
     this.mousePickupQueued = false;
     this.mouseActionQueued = false;
+    this.mouseSecondaryQueued = false;
     this.attached = false;
   }
 
@@ -260,13 +297,14 @@ export class InputManager {
     const p1KeyQuickTurn = this.consumeKeyPress('KeyR');
     const p1KeyPickup = this.consumeKeyPress('KeyE', 'Space') || this.mousePickupQueued;
     const p1KeyAction = this.consumeKeyPress('KeyQ') || this.mouseActionQueued;
-    const p1KeySecondary = this.consumeKeyPress('KeyF');
+    const p1KeySecondary = this.consumeKeyPress('KeyF') || this.mouseSecondaryQueued;
     const p1MouseDx = this.mouseDeltaX;
     const p1MouseDy = this.mouseDeltaY;
     this.mouseDeltaX = 0;
     this.mouseDeltaY = 0;
     this.mousePickupQueued = false;
     this.mouseActionQueued = false;
+    this.mouseSecondaryQueued = false;
     const p1KeyActive =
       p1KeyX !== 0 ||
       p1KeyY !== 0 ||
@@ -354,6 +392,140 @@ export class InputManager {
         inputMode: this.lastMode[1],
       },
       connectedGamepads,
+    };
+  }
+
+  /**
+   * Couch Co-op 2-Controller UI & Decor Mode navigation poller.
+   * Either connected controller can open Settings (Start), navigate (D-Pad/Stick),
+   * confirm (A), close/back (B), switch Shop/Summary tabs (LB/RB), or launch Next Day (Y).
+   * Pass `syncGameplayLatches = true` when gameplay is paused (modals/Decor Mode) so releasing
+   * UI buttons never leaks a ghost action into the world on resume!
+   */
+  pollUiNav(dt: number, syncGameplayLatches = false): UiNavSnapshot {
+    const empty: UiNavSnapshot = {
+      startPressed: false,
+      confirmPressed: false,
+      cancelPressed: false,
+      quickNextDayPressed: false,
+      tabPrevPressed: false,
+      tabNextPressed: false,
+      dirX: 0,
+      dirY: 0,
+    };
+    if (syncGameplayLatches) {
+      this.queuedPresses.clear();
+      this.mouseDeltaX = 0;
+      this.mouseDeltaY = 0;
+      this.mousePickupQueued = false;
+      this.mouseActionQueued = false;
+      this.mouseSecondaryQueued = false;
+    }
+
+    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
+      return empty;
+    }
+
+    const pads = navigator.getGamepads();
+    const activePads: Gamepad[] = [];
+    for (const pad of pads) {
+      if (pad && pad.connected) {
+        activePads.push(pad);
+      }
+    }
+    if (activePads.length === 0) {
+      this.uiLatch.startDown = false;
+      this.uiLatch.confirmDown = false;
+      this.uiLatch.cancelDown = false;
+      this.uiLatch.nextDayDown = false;
+      this.uiLatch.tabPrevDown = false;
+      this.uiLatch.tabNextDown = false;
+      this.uiDirHeldX = 0;
+      this.uiDirHeldY = 0;
+      this.uiRepeatTimer = 0;
+      return empty;
+    }
+
+    let startNow = false;
+    let confirmNow = false;
+    let cancelNow = false;
+    let nextDayNow = false;
+    let tabPrevNow = false;
+    let tabNextNow = false;
+    let rawDirX: -1 | 0 | 1 = 0;
+    let rawDirY: -1 | 0 | 1 = 0;
+
+    for (let i = 0; i < Math.min(2, activePads.length); i += 1) {
+      const pad = activePads[i];
+      if (pad.buttons[9]?.pressed) startNow = true;
+      if (pad.buttons[0]?.pressed) confirmNow = true;
+      if (pad.buttons[1]?.pressed) cancelNow = true;
+      if (pad.buttons[3]?.pressed) nextDayNow = true;
+      if (pad.buttons[4]?.pressed) tabPrevNow = true;
+      if (pad.buttons[5]?.pressed) tabNextNow = true;
+
+      const ax = pad.axes[0] ?? 0;
+      const ay = pad.axes[1] ?? 0;
+      if (pad.buttons[14]?.pressed || ax < -0.45) rawDirX = -1;
+      else if (pad.buttons[15]?.pressed || ax > 0.45) rawDirX = 1;
+      if (pad.buttons[12]?.pressed || ay < -0.45) rawDirY = -1;
+      else if (pad.buttons[13]?.pressed || ay > 0.45) rawDirY = 1;
+
+      if (syncGameplayLatches) {
+        const latch = this.padLatches[i];
+        latch.pickupDown = Boolean(pad.buttons[0]?.pressed || pad.buttons[7]?.pressed);
+        latch.actionDown = Boolean(pad.buttons[2]?.pressed);
+        latch.secondaryDown = Boolean(pad.buttons[3]?.pressed);
+        latch.quickTurnDown = Boolean(
+          pad.buttons[1]?.pressed || pad.buttons[4]?.pressed || pad.buttons[5]?.pressed,
+        );
+      }
+    }
+
+    const startPressed = startNow && !this.uiLatch.startDown;
+    const confirmPressed = confirmNow && !this.uiLatch.confirmDown;
+    const cancelPressed = cancelNow && !this.uiLatch.cancelDown;
+    const quickNextDayPressed = nextDayNow && !this.uiLatch.nextDayDown;
+    const tabPrevPressed = tabPrevNow && !this.uiLatch.tabPrevDown;
+    const tabNextPressed = tabNextNow && !this.uiLatch.tabNextDown;
+
+    this.uiLatch.startDown = startNow;
+    this.uiLatch.confirmDown = confirmNow;
+    this.uiLatch.cancelDown = cancelNow;
+    this.uiLatch.nextDayDown = nextDayNow;
+    this.uiLatch.tabPrevDown = tabPrevNow;
+    this.uiLatch.tabNextDown = tabNextNow;
+
+    let dirX: -1 | 0 | 1 = 0;
+    let dirY: -1 | 0 | 1 = 0;
+    if (rawDirX === 0 && rawDirY === 0) {
+      this.uiDirHeldX = 0;
+      this.uiDirHeldY = 0;
+      this.uiRepeatTimer = 0;
+    } else if (rawDirX !== this.uiDirHeldX || rawDirY !== this.uiDirHeldY) {
+      this.uiDirHeldX = rawDirX;
+      this.uiDirHeldY = rawDirY;
+      this.uiRepeatTimer = 0.26;
+      dirX = rawDirX;
+      dirY = rawDirY;
+    } else {
+      this.uiRepeatTimer -= dt;
+      if (this.uiRepeatTimer <= 0) {
+        this.uiRepeatTimer = 0.12;
+        dirX = rawDirX;
+        dirY = rawDirY;
+      }
+    }
+
+    return {
+      startPressed,
+      confirmPressed,
+      cancelPressed,
+      quickNextDayPressed,
+      tabPrevPressed,
+      tabNextPressed,
+      dirX,
+      dirY,
     };
   }
 

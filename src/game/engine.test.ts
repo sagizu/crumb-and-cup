@@ -19,8 +19,11 @@ import {
   getDayPeriod,
   getEffectiveSpawnInterval,
   getPicnicTableSeats,
+  getRegularFriendshipLevel,
   getReputationForHearts,
+  getSeasonForDay,
   getWeatherForDay,
+  isFestivalDayNumber,
   isRushHourTime,
 } from './config';
 import {
@@ -33,6 +36,8 @@ import {
   getActiveOrderTickets,
   getBehindBackAlerts,
   getPlayerPrompt,
+  getUpgradeLockReason,
+  getYardCharmTipBonus,
   hasUpgrade,
   moveYardItem,
   serializeSaveState,
@@ -42,6 +47,7 @@ import {
   setHapticsEnabled,
   setSplitLayout,
   spawnCustomer,
+  spawnSpill,
   startNextDay,
   stepGame,
 } from './engine';
@@ -310,7 +316,7 @@ describe('Crumb & Cup — Engine & Sprint 5 Overcooked × Leafy Corner', () => {
   it('supports dogs (petting & water bowl), plant watering, upgrades, decor safety, and save/load round-trip', () => {
     const state = createInitialState();
     state.isOpen = false;
-    state.coins = 1600;
+    state.coins = 7000;
     state.dayNumber = 3;
     setDayDuration(state, 300);
 
@@ -448,9 +454,9 @@ describe('Crumb & Cup — Engine & Sprint 5 Overcooked × Leafy Corner', () => {
   it('routes guests around picnic tables via A*, serves Couple & Family parties onto 4 bench seats, and unlocks Digital Order Board', () => {
     const state = createInitialState();
     state.isOpen = false;
-    state.coins = 200;
+    state.coins = 420;
 
-    // 1. Unlock Digital Order Board upgrade (140 coins)
+    // 1. Unlock Digital Order Board upgrade (380 coins)
     expect(buyUpgrade(state, 'order_board')).toBe(true);
     expect(hasUpgrade(state, 'order_board')).toBe(true);
     expect(state.coins).toBe(40);
@@ -652,7 +658,7 @@ describe('Crumb & Cup — Engine & Sprint 5 Overcooked × Leafy Corner', () => {
     p1.heldItem = null;
 
     // 5. Hire Autonomous 3D Busboy Helper ("Nadav") -> clears dirty_tray off table_1 -> washes at Sink -> restores cleanTrays!
-    state.coins = 700;
+    state.coins = 3600;
     expect(buyUpgrade(state, 'busboy_helper')).toBe(true);
     expect(state.busboy).not.toBeNull();
     const table1 = state.stations.find((s) => s.id === 'table_1')!;
@@ -978,7 +984,7 @@ describe('Crumb & Cup — Engine & Sprint 5 Overcooked × Leafy Corner', () => {
     expect(state.pendingSounds.some((s) => s.kind === 'sweet_spot' && s.playerId === 2)).toBe(true);
 
     // Pick up wrapped Monstera & serve customer with nursery_expansion upgrade!
-    state.coins = 500;
+    state.coins = 1700;
     expect(buyUpgrade(state, 'nursery_expansion')).toBe(true);
     expect(nursery.maxStock).toBe(8);
     expect(nursery.stock).toBe(7);
@@ -1027,7 +1033,7 @@ describe('Crumb & Cup — Engine & Sprint 5 Overcooked × Leafy Corner', () => {
   it('infuses Latte into Caramel Latte at the Serving Counter preserving ★ Perfect, pays Artisan Syrup bonus, and persists hapticsEnabled', () => {
     const state = createInitialState({ cameraMode: 'first_person' });
     state.isOpen = false;
-    state.coins = 300;
+    state.coins = 950;
     expect(buyUpgrade(state, 'artisan_syrups')).toBe(true);
 
     const counter = state.stations.find((s) => s.id === 'counter')!;
@@ -1076,7 +1082,7 @@ describe('Crumb & Cup — Engine & Sprint 5 Overcooked × Leafy Corner', () => {
   it('fixes Sprint 16 marathon bugs: oldest-dirty Busboy fairness + southern fence bounds, pinch-free table_4, morning player reset, safe open_sign & cold sourdough non-reheat', () => {
     const state = createInitialState({ cameraMode: 'isometric' });
     state.isOpen = false;
-    state.coins = 2000;
+    state.coins = 7000;
     expect(buyUpgrade(state, 'extra_table')).toBe(true);
     expect(buyUpgrade(state, 'busboy_helper')).toBe(true);
 
@@ -1152,13 +1158,14 @@ describe('Crumb & Cup — Engine & Sprint 5 Overcooked × Leafy Corner', () => {
     expect(prep.item?.warm).toBe(false);
   });
 
-  it('rewards Cozy Hearts with 1★->5★ Café Reputation tips & capacity, respects Espresso Sweet-Spot vs F, and diversifies Couple/Family menus', () => {
+  it('rewards Cozy Hearts with 1★->10★ Café Reputation tips & capacity, respects Espresso Sweet-Spot vs F, and diversifies Couple/Family menus', () => {
     const state = createInitialState({ cameraMode: 'first_person' });
     state.isOpen = false;
     expect(getReputationForHearts(0).stars).toBe(1);
-    expect(getReputationForHearts(50).stars).toBe(2);
-    expect(getReputationForHearts(500).stars).toBe(5);
-    expect(getReputationForHearts(500).maxCustomers).toBe(8);
+    expect(getReputationForHearts(260).stars).toBe(2);
+    expect(getReputationForHearts(2700).stars).toBe(5);
+    expect(getReputationForHearts(19500).stars).toBe(10);
+    expect(getReputationForHearts(19500).maxCustomers).toBe(10);
     expect(getDailyGoalTargets(1, 'cozy', 480).gold).toBeGreaterThan(
       getDailyGoalTargets(1, 'cozy', 210).gold,
     );
@@ -1202,5 +1209,184 @@ describe('Crumb & Cup — Engine & Sprint 5 Overcooked × Leafy Corner', () => {
       }
     }
     expect(orderedKinds.size).toBeGreaterThanOrEqual(8);
+  });
+
+  it('runs 10-hour Sprint 17 campaign systems: 4 Seasons & Festival Day 21, Winter 16:30 lights, Tier prerequisite/star locks, Daily Contracts, Regular Friendship, Wholesale/Staff ledger & Yard Charm', () => {
+    // 1. 4-Season Calendar & Festival Day 21
+    expect(getSeasonForDay(1)).toBe('spring');
+    expect(getSeasonForDay(22)).toBe('summer');
+    expect(getSeasonForDay(43)).toBe('autumn');
+    expect(getSeasonForDay(64)).toBe('winter');
+    expect(isFestivalDayNumber(21)).toBe(true);
+    expect(isFestivalDayNumber(20)).toBe(false);
+
+    // 2. Winter triggers garlands early at 16:30!
+    const winterState = createInitialState({ startHour: 16.45 });
+    winterState.dayNumber = 64;
+    winterState.season = 'winter';
+    winterState.garlandsOn = false;
+    winterState.isOpen = false;
+    advanceTime(winterState, 4);
+    expect(winterState.garlandsOn).toBe(true);
+
+    // 3. Tier 3/4 Prerequisite & Reputation Star Locks
+    const state = createInitialState({ cameraMode: 'isometric' });
+    state.isOpen = false;
+    state.coins = 50000;
+    expect(getUpgradeLockReason(state, 'roastery_drum')).toContain('Requires');
+    expect(buyUpgrade(state, 'roastery_drum')).toBe(false);
+
+    // Unlock prerequisites & 4★ Reputation -> Roastery unlocks cleanly!
+    expect(buyUpgrade(state, 'faster_grinder')).toBe(true);
+    expect(buyUpgrade(state, 'espresso_mastery')).toBe(true);
+    expect(getUpgradeLockReason(state, 'roastery_drum')).toBe('Requires 4★ Café');
+    state.cozyHearts = 1500; // 4★!
+    expect(getUpgradeLockReason(state, 'roastery_drum')).toBeNull();
+    expect(buyUpgrade(state, 'roastery_drum')).toBe(true);
+
+    // 4. Prestige Yard Props build Yard Charm Tip Bonus (+1c per 4 Charm, capped at +5c)
+    expect(getYardCharmTipBonus(state)).toBe(0);
+    expect(buyYardProp(state, 'koi_pond')).not.toBeNull(); // +12 Charm -> +3c
+    expect(getYardCharmTipBonus(state)).toBe(3);
+    expect(buyYardProp(state, 'tea_pergola')).not.toBeNull(); // +8 Charm (total 20 -> +5c cap!)
+    expect(getYardCharmTipBonus(state)).toBe(5);
+
+    // 5. Daily Contract + Regular Friendship Lv 1 -> Lv 2 + Wholesale/Staff End-of-Day Ledger + Save Round-Trip
+    state.dailyContract = {
+      kind: 'hot_drinks',
+      title: 'Pour 2 Hot Coffees',
+      target: 2,
+      progress: 0,
+      rewardCoins: 30,
+      rewardStamps: 1,
+      completed: false,
+    };
+    state.isFestivalDay = true;
+    state.regulars['Noa'] = 2; // Next serve reaches 3 -> Regular Lv 2!
+    expect(getRegularFriendshipLevel(2)).toBe(1);
+    expect(getRegularFriendshipLevel(3)).toBe(2);
+
+    const counter = state.stations.find((s) => s.id === 'counter')!;
+    const p1 = state.players[0];
+    p1.x = counter.x + counter.w * 0.5;
+    p1.y = counter.y - 24;
+    p1.facingX = 0;
+    p1.facingY = 1;
+
+    for (let s = 0; s < 2; s += 1) {
+      const g = spawnCustomer(state, 'espresso_cup', 'takeaway', false, null)!;
+      g.name = 'Noa';
+      g.x = g.targetX;
+      g.y = g.targetY;
+      g.path = [];
+      g.phase = 'waiting_at_counter';
+      p1.heldItem = { kind: 'espresso_cup', warm: true };
+      const serveIn = emptyInput();
+      serveIn.p1.pickupPressed = true;
+      stepGame(state, serveIn, 0.016);
+    }
+    expect(state.dailyContract.completed).toBe(true);
+    expect(state.cozyStamps).toBeGreaterThanOrEqual(1);
+    expect(state.regulars['Noa']).toBe(4);
+    expect(getRegularFriendshipLevel(state.regulars['Noa'])).toBe(2);
+
+    // End of day deducts transparent 15% wholesale share & awards +2 Festival Stamps (never goes negative!)
+    const coinsBeforeClose = state.coins;
+    const stampsBeforeClose = state.cozyStamps;
+    endDayNow(state);
+    expect(state.dailyWholesaleCost).toBeGreaterThan(0);
+    expect(state.coins).toBe(coinsBeforeClose - state.dailyWholesaleCost - state.dailyStaffShare);
+    expect(state.cozyStamps).toBe(stampsBeforeClose + 2);
+
+    // Save/Load preserves cozyStamps & regulars cleanly!
+    const saved = serializeSaveState(state);
+    const reloaded = createInitialState({ savedData: saved });
+    expect(reloaded.cozyStamps).toBe(state.cozyStamps);
+    expect(reloaded.regulars['Noa']).toBe(4);
+  });
+
+  it('verifies Sprint 17 Couch Co-op & AI fixes: bidirectional FP wall occlusion, arrivedAtCounter, Spill parity, 2-tray Busboy Cart, Croissant Sweet-Spot text & prep_board drop prompt', () => {
+    // 1. Bidirectional FP wall occlusion: exterior player facing south toward cart back wall CANNOT grab interior grinder!
+    const fpState = createInitialState({ cameraMode: 'first_person' });
+    fpState.isOpen = false;
+    const grinder = fpState.stations.find((s) => s.id === 'grinder')!;
+    const p1 = fpState.players[0];
+    p1.x = grinder.x + grinder.w * 0.5;
+    p1.y = 110; // Outside north of the cart wall (CART_BOUNDS.y = 148)!
+    p1.yaw = 0;
+    p1.facingX = 0;
+    p1.facingY = 1;
+    stepGame(fpState, emptyInput(), 0.016);
+    expect(p1.highlightedStationId).not.toBe('grinder');
+
+    // 2. OrderTicketSnapshot exposes arrivedAtCounter = false while walking and true at counter!
+    const walker = spawnCustomer(fpState, 'espresso_cup', 'takeaway', false, null)!;
+    expect(getActiveOrderTickets(fpState)[0]?.arrivedAtCounter).toBe(false);
+    walker.phase = 'waiting_at_counter';
+    expect(getActiveOrderTickets(fpState)[0]?.arrivedAtCounter).toBe(true);
+
+    // 3. Croissant Sweet-Spot subtitle displays +1c/croissant & prep_board shows Place prompt for held items
+    const isoState = createInitialState({ cameraMode: 'isometric' });
+    isoState.isOpen = false;
+    const bench = isoState.stations.find((s) => s.id === 'dough_bench')!;
+    bench.processDuration = 2.6;
+    bench.progress = 0.8;
+    bench.processingOutput = 'croissant_tray_raw';
+    const ip1 = isoState.players[0];
+    ip1.x = bench.x + bench.w * 0.5;
+    ip1.y = bench.y + bench.h + 18;
+    ip1.facingX = 0;
+    ip1.facingY = -1;
+    stepGame(isoState, emptyInput(), 0.016);
+    expect(getPlayerPrompt(isoState, 0)?.subtitle).toContain('+1c/croissant');
+
+    const prep = isoState.stations.find((s) => s.id === 'prep_board')!;
+    ip1.x = prep.x + prep.w * 0.5;
+    ip1.y = prep.y - 18;
+    ip1.facingX = 0;
+    ip1.facingY = 1;
+    ip1.heldItem = { kind: 'espresso_cup', warm: true };
+    stepGame(isoState, emptyInput(), 0.016);
+    expect(getPlayerPrompt(isoState, 0)?.actions.some((a) => a.label.includes('Place Espresso'))).toBe(true);
+
+    // 4. Shared Spill parity: standing near counter holding a cup keeps Counter prompt AND does not hijack Q into wiping spill!
+    const counter = isoState.stations.find((s) => s.id === 'counter')!;
+    ip1.x = counter.x + counter.w * 0.5;
+    ip1.y = counter.y - 24;
+    ip1.facingX = 0;
+    ip1.facingY = 1;
+    ip1.heldItem = { kind: 'espresso_cup', warm: true };
+    spawnSpill(isoState, { x: ip1.x, y: ip1.y });
+    stepGame(isoState, emptyInput(), 0.016);
+    expect(getPlayerPrompt(isoState, 0)?.stationId).toBe('counter');
+    const qPress = emptyInput();
+    qPress.p1.actionPressed = true;
+    stepGame(isoState, qPress, 0.016);
+    expect(isoState.spills.length).toBe(1); // Counter had focus -> spill was NOT stealth-wiped!
+
+    // 5. Busboy 2-Tray Rolling Cart (busboy_cart): scoops 2 dirty tables in one trip & restores 2 clean trays!
+    isoState.coins = 20000;
+    isoState.cozyHearts = 1500; // 4★
+    expect(buyUpgrade(isoState, 'busboy_helper')).toBe(true);
+    expect(buyUpgrade(isoState, 'busboy_cart')).toBe(true);
+    const t1 = isoState.stations.find((s) => s.id === 'table_1')!;
+    const t2 = isoState.stations.find((s) => s.id === 'table_2')!;
+    t1.item = { kind: 'dirty_tray' };
+    t1.dirtySince = 10;
+    t2.item = { kind: 'dirty_tray' };
+    t2.dirtySince = 20;
+    isoState.cleanTrays = 2;
+
+    let sawDoubleCarry = false;
+    for (let step = 0; step < 30 * 20; step += 1) {
+      stepGame(isoState, emptyInput(), 0.05);
+      if ((isoState.busboy?.heldTrayCount ?? 0) >= 2) {
+        sawDoubleCarry = true;
+      }
+    }
+    expect(sawDoubleCarry).toBe(true);
+    expect(t1.item).toBeNull();
+    expect(t2.item).toBeNull();
+    expect(isoState.cleanTrays).toBe(4);
   });
 });

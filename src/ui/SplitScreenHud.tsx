@@ -20,6 +20,7 @@ function getKeycapLabel(
   playerId: PlayerId,
   inputMode: InputMode,
   slot: PromptActionSlot,
+  pointerLocked = false,
 ): string {
   if (inputMode === 'gamepad') {
     if (slot === 'pickup') return 'A';
@@ -27,6 +28,11 @@ function getKeycapLabel(
     return 'Y';
   }
   if (playerId === 1) {
+    if (pointerLocked) {
+      if (slot === 'pickup') return 'LMB';
+      if (slot === 'action1') return 'RMB';
+      return 'MMB';
+    }
     if (slot === 'pickup') return 'E';
     if (slot === 'action1') return 'Q';
     return 'F';
@@ -84,7 +90,7 @@ export function SplitScreenHud({
             ? 'R-Stick: Look · B/LB: 180° Flip'
             : id === 1
               ? pointerLocked
-                ? 'Mouse: Look · R: 180° Flip · Esc: Free'
+                ? 'Mouse: Look · LMB/RMB/MMB: Act · R: 180° · Esc: Free'
                 : 'Z/C: Turn · R: 180° Flip'
               : '[ / ]: Turn · ,: 180° Flip';
 
@@ -190,7 +196,7 @@ export function SplitScreenHud({
                           className={`prompt-action-row ${act.tone ?? ''}`}
                         >
                           <kbd className={`prompt-keycap p${id}`}>
-                            {getKeycapLabel(id, prompt.inputMode, act.slot)}
+                            {getKeycapLabel(id, prompt.inputMode, act.slot, pointerLocked)}
                           </kbd>
                           <span>{act.label}</span>
                         </div>

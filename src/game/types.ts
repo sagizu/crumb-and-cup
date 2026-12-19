@@ -28,6 +28,25 @@ export type DayPeriod = 'morning' | 'midday' | 'afternoon' | 'sunset';
 
 export type DayWeather = 'sunny' | 'breezy_market' | 'cozy_drizzle';
 
+export type SeasonKind = 'spring' | 'summer' | 'autumn' | 'winter';
+
+export type DailyContractKind =
+  | 'perfect_crafts'
+  | 'nursery_sales'
+  | 'hot_drinks'
+  | 'bakery_treats'
+  | 'cozy_care';
+
+export interface DailyContractState {
+  kind: DailyContractKind;
+  title: string;
+  target: number;
+  progress: number;
+  rewardCoins: number;
+  rewardStamps: number;
+  completed: boolean;
+}
+
 export type StationKind =
   | 'grinder'
   | 'espresso'
@@ -254,6 +273,8 @@ export interface DogState {
   petted: boolean;
   drankWater: boolean;
   petBounce: number;
+  /** Optional A* path waypoints so dogs never snag on moved picnic tables */
+  path?: Vec2[];
 }
 
 export interface PlayerState {
@@ -376,6 +397,8 @@ export interface BusboyState {
   phase: BusboyPhase;
   targetTableId: string | null;
   heldItem: HeldItem | null;
+  /** Number of dirty trays currently carried on Nadav's arms/rolling cart (1 base, up to 2 with `busboy_cart`!) */
+  heldTrayCount?: number;
   washTimer: number;
   path: Vec2[];
 }
@@ -393,13 +416,26 @@ export type UpgradeId =
   | 'nursery_expansion'
   | 'artisan_syrups'
   | 'espresso_mastery'
-  | 'garden_gazebo';
+  | 'garden_gazebo'
+  | 'busboy_cart'
+  | 'roastery_drum'
+  | 'steam_deck_oven'
+  | 'rare_conservatory'
+  | 'cold_brew_tower'
+  | 'patio_heaters'
+  | 'master_barista_bar'
+  | 'greenhouse_wing'
+  | 'grand_pavilion';
 
 export type YardPropKind =
   | 'olive_pot'
   | 'garden_bench'
   | 'lantern_post'
-  | 'flower_barrel';
+  | 'flower_barrel'
+  | 'herb_arch'
+  | 'birdbath'
+  | 'tea_pergola'
+  | 'koi_pond';
 
 export interface YardProp {
   id: string;
@@ -417,6 +453,10 @@ export interface SaveDataV1 {
   coins: number;
   cozyHearts: number;
   servedCount: number;
+  /** Optional Cozy Stamps earned from Daily Medals, Contracts & Festivals */
+  cozyStamps?: number;
+  /** Optional friendship XP map for Named Regulars (e.g. { Noa: 14, Omer: 6 }) */
+  regulars?: Record<string, number>;
   settings: GameSettings;
   purchasedUpgrades: UpgradeId[];
   stationPositions: Record<string, Vec2>;
@@ -482,6 +522,19 @@ export interface GameState {
   dailySpecial: MenuItemKind;
   /** Daily cozy weather/event theme shaping ambiance and guest cravings */
   weather: DayWeather;
+  /** Current 21-day cozy season (Spring / Summer / Autumn / Winter) */
+  season: SeasonKind;
+  /** True on Seasonal Festival Days (Day 21, 42, 63, 84...) — 2× festival bonus! */
+  isFestivalDay: boolean;
+  /** Daily Co-op Contract bonus goal */
+  dailyContract: DailyContractState;
+  /** Cozy Stamps earned from Medals, Contracts & Festivals */
+  cozyStamps: number;
+  /** Named neighborhood regulars friendship serves count (grows Lv 1 → Lv 5!) */
+  regulars: Record<string, number>;
+  /** End-of-day wholesale supplies & staff tip-share ledger (deducted cleanly once on day wrap-up) */
+  dailyWholesaleCost: number;
+  dailyStaffShare: number;
   /** In-game clock in minutes since midnight: 420 (07:00) -> 1140 (19:00) */
   dayTimeMinutes: number;
   /** True once 19:00 is reached (or day wrapped early via Open/Closed sign) */

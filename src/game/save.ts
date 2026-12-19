@@ -128,12 +128,23 @@ export function loadSavedGame(): SaveDataV1 | null {
           }
         }
 
+        const regulars: Record<string, number> = {};
+        if (parsed.regulars && typeof parsed.regulars === 'object') {
+          for (const [name, count] of Object.entries(parsed.regulars)) {
+            if (typeof count === 'number' && Number.isFinite(count) && count >= 0) {
+              regulars[name] = Math.floor(count);
+            }
+          }
+        }
+
         return {
           version: 1,
           dayNumber: sanitizeFiniteInt(parsed.dayNumber, 1, 1),
           coins: sanitizeFiniteInt(parsed.coins, 0, 0),
           cozyHearts: sanitizeFiniteInt(parsed.cozyHearts, 0, 3),
           servedCount: sanitizeFiniteInt(parsed.servedCount, 0, 0),
+          cozyStamps: sanitizeFiniteInt(parsed.cozyStamps, 0, 0),
+          regulars,
           settings: sanitizeSettings(parsed.settings),
           purchasedUpgrades,
           stationPositions,

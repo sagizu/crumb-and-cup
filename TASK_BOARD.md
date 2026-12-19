@@ -246,3 +246,19 @@
 | S16-4 | `qa-engineer` | Add Vitest regression tests (`engine.test.ts`), re-run the **8-Day Co-op Marathon Bot** confirming 0 bugs, balanced 5–7 day shop progression, full menu diversity & Busboy table fairness | Zero marathon bugs & green Vitest suite | DONE |
 | S16-5 | `code-reviewer` | Full Sprint 16 code & architecture review (`PASS` sign-off) | Clean `PASS` sign-off | DONE |
 | S16-6 | `qa-engineer` | Run `typecheck`, `test`, `build`, push to GitHub, and confirm CI green | All tests and CI green | DONE |
+
+---
+
+## Sprint 17 — Full Living-Room 2-Controller Polish & 10-Hour Progressive Co-op Campaign (Milestone 17)
+**Goal:** Deliver BOTH complete couch-co-op polish AND a true **10+ hour (~80–100+ day) cozy progression campaign** with zero boring grind:
+- **Couch Co-op & Simulation Polish:** Pause simulation & lock input when modals are open, full **2-Controller UI Navigation** (Start/Pause, End-of-Day tabs/shop/buy/next-day, Settings, and **Gamepad Yard Decor Mode**!), exterior→interior FP wall occlusion, `OrderTicketRail` `"Walking…"` non-serve guard, shared Spill prompt/action parity, Busboy abort-chaining + multi-side table approach + **2-tray Rolling Cart upgrade**, Dog A* pathing to `dog_bowl`, 2-dog petting stability, accurate Croissant Sweet-Spot text, `prep_board` drop prompt, and FP Mouse-Look Middle-Click Action 2.
+- **10-Hour Campaign Architecture:** **4 Seasons × 21 Days (84-Day Year + Festivals on Days 21/42/63/84)** with seasonal 3D lighting, **10-Rank Café Reputation (`1★ → 10★`, `0 → 19,500 ♥`)** with clean Tip Multiplier (`+0% → +50%`) & capacity (`6 → 10`), **Anti-Inflation Rebalanced Economy** (crisp skill bonuses + 15% Wholesale Restock ledger + 8% Staff Tip-Share — always profitable, zero bankruptcy!), **22 Multi-Tier Upgrades (Tiers 1–4, ~124,000c total with Prerequisites & Rank Gates)**, **Daily Co-op Contracts**, **Cozy Stamps**, **8 Named Regulars (Friendship Lv 1 → 5)**, **8 Placeable 3D Yard Props with Yard Charm Tip Bonus**, and **16px high-resolution A* yard navigation**!
+
+| ID | Agent | Task | Definition of Done | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| S17-1 | `project-manager` | Define Sprint 17 10-Hour Campaign & Couch Polish scope in `TASK_BOARD.md` | Sprint 17 tracked cleanly | DONE |
+| S17-2 | `game-designer` & `game-developer` | Implement 4 Seasons + Festivals, 10-Rank Reputation, 22-item 4-Tier Upgrade Tree, Daily Co-op Contracts, 8 Named Regulars, rebalanced economy + wholesale ledger, 16px A* grid + perimeter prop spots, Busboy 2-tray Rolling Cart & abort-chaining, Dog A* pathing, FP exterior wall occlusion, Spill parity & `SaveDataV1` persistence (`types.ts`, `config.ts`, `save.ts`, `pathfinding.ts`, `engine.ts`) | Pure simulation & full Vitest coverage verify 10-hour pacing & zero bugs | DONE |
+| S17-3 | `game-developer` & `ui-ux-artist` | Add modal pause/input lock, full 2-Controller UI & Decor Mode navigation (`input.ts`, `App.tsx`), Middle-Click Mouse Action 2 (`input.ts`, `SplitScreenHud.tsx`), `OrderTicketRail` `"Walking…"` state, seasonal 3D lighting & 4 new 3D Yard Props (`renderer.ts`), and 10-hour Campaign HUD/End-of-Day Ledger/Tiered Shop UI (`App.tsx`, `App.css`) | 2 couch players can play multi-day sessions 100% from controllers with lush seasonal visuals | DONE |
+| S17-4 | `qa-engineer` | Add Vitest regression tests (`engine.test.ts`, 18/18 PASS) & run a **106-Day Full-Campaign Marathon Bot** confirming 0 critical/pathing/ledger/prompt bugs & exact ~10-hour 4-season upgrade pacing (Day 95 all 22 upgrades, Day 106 10★) | Zero critical bugs & verified 10-hour progression math | DONE |
+| S17-5 | `code-reviewer` | Audit pure `engine.ts`, `renderer.ts` GPU disposal for 4 new 3D props, `input.ts` Gamepad UI nav & modal pause, and 60 FPS hot-loop safety | Clean `PASS` sign-off | DONE |
+| S17-6 | `qa-engineer` | Run `typecheck`, `test`, `build`, push to GitHub, and confirm CI green | All tests and CI green | DONE |

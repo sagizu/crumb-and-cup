@@ -187,8 +187,12 @@ interface ParticleSlot {
   mat: THREE.MeshStandardMaterial;
 }
 
-// Reusable lighting color stops — Leafy Corner deep earthy daylight, cozy drizzle & golden-hour warmth
+// Reusable lighting color stops — Leafy Corner deep earthy daylight, seasonal moods, drizzle & golden-hour warmth
 const DRIZZLE_TINT = new THREE.Color('#9CB2BD');
+const AUTUMN_SUN_TINT = new THREE.Color('#F2A65A');
+const AUTUMN_SKY_TINT = new THREE.Color('#DFBA95');
+const WINTER_SUN_TINT = new THREE.Color('#DCEBFF');
+const WINTER_SKY_TINT = new THREE.Color('#B5CDE0');
 const SUN_MORNING = new THREE.Color('#FFEAC6');
 const SUN_MIDDAY = new THREE.Color('#FFF2DA');
 const SUN_GOLDEN = new THREE.Color('#FFA954');
@@ -807,6 +811,19 @@ export class CrumbAndCupRenderer {
       this.bgColor.copy(BG_GOLDEN).lerp(BG_DUSK, k);
       this.skyDomeMat.color.copy(SKY_DOME_GOLDEN).lerp(SKY_DOME_DUSK, k);
       this.renderer.toneMappingExposure = THREE.MathUtils.lerp(0.98, 0.94, k);
+    }
+
+    if (state.season === 'autumn') {
+      this.sunLight.color.lerp(AUTUMN_SUN_TINT, 0.24);
+      this.hemiLight.color.lerp(AUTUMN_SKY_TINT, 0.18);
+      this.bgColor.lerp(AUTUMN_SKY_TINT, 0.22);
+      this.skyDomeMat.color.lerp(AUTUMN_SKY_TINT, 0.22);
+    } else if (state.season === 'winter') {
+      this.sunLight.color.lerp(WINTER_SUN_TINT, 0.28);
+      this.sunLight.intensity *= 0.92;
+      this.hemiLight.color.lerp(WINTER_SKY_TINT, 0.28);
+      this.bgColor.lerp(WINTER_SKY_TINT, 0.28);
+      this.skyDomeMat.color.lerp(WINTER_SKY_TINT, 0.34);
     }
 
     if (state.weather === 'cozy_drizzle') {
@@ -4007,6 +4024,235 @@ export class CrumbAndCupRenderer {
         base.position.y = 0.11;
         base.receiveShadow = true;
         root.add(base);
+        break;
+      }
+
+      case 'herb_arch': {
+        // Cedar Rosemary Garden Arch with trailing green botanical garlands & blossom clusters
+        root.add(this.botanicalFactory.createContactShadow(1.42, 0.56));
+        const postGeom = addGeom(new THREE.BoxGeometry(0.14, 2.38, 0.14));
+        const basePotGeom = addGeom(new THREE.CylinderGeometry(0.26, 0.22, 0.34, 14));
+        for (const px of [-1.05, 1.05]) {
+          const post = new THREE.Mesh(postGeom, oakMat);
+          post.position.set(px, 1.19, 0);
+          post.castShadow = true;
+          post.receiveShadow = true;
+          root.add(post);
+
+          const pot = new THREE.Mesh(basePotGeom, this.stationSharedMats.terracottaMat);
+          pot.position.set(px, 0.17, 0);
+          pot.castShadow = true;
+          root.add(pot);
+
+          const bush = this.botanicalFactory.createHouseplant('fern', 'terracotta', 0.9, false);
+          bush.position.set(px, 0.16, 0);
+          root.add(bush);
+        }
+        const topBeam = new THREE.Mesh(
+          addGeom(new RoundedBoxGeometry(2.55, 0.14, 0.34, 2, 0.02)),
+          oakMat,
+        );
+        topBeam.position.set(0, 2.38, 0);
+        topBeam.castShadow = true;
+        root.add(topBeam);
+
+        const foliageMat = new THREE.MeshStandardMaterial({ color: '#4B7F4A', roughness: 0.78 });
+        const blossomMat = new THREE.MeshStandardMaterial({ color: '#D6B8F5', roughness: 0.65 });
+        ownedMaterials.push(foliageMat, blossomMat);
+        const tuftGeom = addGeom(new THREE.DodecahedronGeometry(0.22, 0));
+        const bloomGeom = addGeom(new THREE.SphereGeometry(0.065, 8, 8));
+        for (let i = 0; i < 9; i += 1) {
+          const lx = -1.08 + i * 0.27;
+          const tuft = new THREE.Mesh(tuftGeom, foliageMat);
+          tuft.position.set(lx, 2.48 + (i % 2) * 0.08, (i % 3 - 1) * 0.12);
+          tuft.castShadow = true;
+          root.add(tuft);
+          if (i % 2 === 0) {
+            const bloom = new THREE.Mesh(bloomGeom, blossomMat);
+            bloom.position.set(lx + 0.04, 2.6 + (i % 2) * 0.05, 0.14);
+            root.add(bloom);
+          }
+        }
+        break;
+      }
+
+      case 'birdbath': {
+        // Carved Limestone Birdbath with shimmering blue basin & perched wooden songbird
+        root.add(this.botanicalFactory.createContactShadow(0.66, 0.66));
+        const stoneMat = new THREE.MeshStandardMaterial({ color: '#DBD3C5', roughness: 0.84 });
+        const waterMat = new THREE.MeshStandardMaterial({
+          color: '#73C2D9',
+          roughness: 0.12,
+          metalness: 0.08,
+          transparent: true,
+          opacity: 0.85,
+        });
+        const birdMat = new THREE.MeshStandardMaterial({ color: '#D97B48', roughness: 0.55 });
+        ownedMaterials.push(stoneMat, waterMat, birdMat);
+
+        const plinth = new THREE.Mesh(addGeom(new THREE.CylinderGeometry(0.36, 0.44, 0.16, 16)), stoneMat);
+        plinth.position.y = 0.08;
+        plinth.receiveShadow = true;
+        root.add(plinth);
+
+        const pedestal = new THREE.Mesh(addGeom(new THREE.CylinderGeometry(0.14, 0.2, 0.78, 14)), stoneMat);
+        pedestal.position.y = 0.52;
+        pedestal.castShadow = true;
+        root.add(pedestal);
+
+        const basin = new THREE.Mesh(addGeom(new THREE.CylinderGeometry(0.54, 0.26, 0.22, 18)), stoneMat);
+        basin.position.y = 0.96;
+        basin.castShadow = true;
+        basin.receiveShadow = true;
+        root.add(basin);
+
+        const water = new THREE.Mesh(addGeom(new THREE.CylinderGeometry(0.45, 0.45, 0.03, 18)), waterMat);
+        water.position.y = 1.055;
+        water.userData.skipGtao = true;
+        root.add(water);
+
+        // Little perched robin on the stone rim!
+        const birdBody = new THREE.Mesh(addGeom(new THREE.SphereGeometry(0.08, 10, 8)), birdMat);
+        birdBody.scale.set(1.25, 0.95, 0.9);
+        birdBody.position.set(0.44, 1.13, 0.08);
+        birdBody.castShadow = true;
+        root.add(birdBody);
+        break;
+      }
+
+      case 'tea_pergola': {
+        // Cedar Tea Pavilion Pergola with slatted roof beams & glowing warm hanging paper lantern
+        root.add(this.botanicalFactory.createContactShadow(1.68, 1.32));
+        const postGeom = addGeom(new THREE.BoxGeometry(0.14, 2.52, 0.14));
+        for (const px of [-1.24, 1.24]) {
+          for (const pz of [-0.94, 0.94]) {
+            const post = new THREE.Mesh(postGeom, oakMat);
+            post.position.set(px, 1.26, pz);
+            post.castShadow = true;
+            post.receiveShadow = true;
+            root.add(post);
+          }
+        }
+        const sideBeamGeom = addGeom(new RoundedBoxGeometry(2.74, 0.14, 0.16, 2, 0.02));
+        for (const pz of [-0.94, 0.94]) {
+          const beam = new THREE.Mesh(sideBeamGeom, oakMat);
+          beam.position.set(0, 2.52, pz);
+          beam.castShadow = true;
+          root.add(beam);
+        }
+        const slatGeom = addGeom(new RoundedBoxGeometry(0.11, 0.09, 2.18, 2, 0.015));
+        for (let sx = -1.1; sx <= 1.12; sx += 0.44) {
+          const slat = new THREE.Mesh(slatGeom, oakMat);
+          slat.position.set(sx, 2.62, 0);
+          slat.castShadow = true;
+          root.add(slat);
+        }
+
+        // Low cedar tea table inside the pergola
+        const lowTable = new THREE.Mesh(
+          addGeom(new RoundedBoxGeometry(1.12, 0.08, 0.72, 2, 0.02)),
+          oakMat,
+        );
+        lowTable.position.set(0, 0.44, 0);
+        lowTable.castShadow = true;
+        lowTable.receiveShadow = true;
+        root.add(lowTable);
+
+        // Hanging warm rice-paper lantern (auto-brightens with state.garlandsOn!)
+        lanternMat = new THREE.MeshStandardMaterial({
+          color: '#FFF6DE',
+          emissive: '#FFBA4A',
+          emissiveIntensity: 0.45,
+          roughness: 0.28,
+        });
+        ownedMaterials.push(lanternMat);
+        const lanternGlobe = new THREE.Mesh(addGeom(new THREE.SphereGeometry(0.22, 12, 10)), lanternMat);
+        lanternGlobe.scale.set(1, 1.18, 1);
+        lanternGlobe.position.set(0, 2.12, 0);
+        root.add(lanternGlobe);
+        break;
+      }
+
+      case 'koi_pond': {
+        // Stone-rimmed Botanical Koi Pond with turquoise water, floating lily pads & golden koi fish!
+        root.add(this.botanicalFactory.createContactShadow(1.62, 1.24));
+        const stoneMat = new THREE.MeshStandardMaterial({ color: '#9D968A', roughness: 0.88 });
+        const pondWaterMat = new THREE.MeshStandardMaterial({
+          color: '#3B9CA8',
+          roughness: 0.1,
+          metalness: 0.12,
+          transparent: true,
+          opacity: 0.86,
+        });
+        const lilyMat = new THREE.MeshStandardMaterial({ color: '#4F8B4B', roughness: 0.62 });
+        const lotusMat = new THREE.MeshStandardMaterial({ color: '#F6B6C9', roughness: 0.55 });
+        const koiOrangeMat = new THREE.MeshStandardMaterial({ color: '#EE7332', roughness: 0.4 });
+        const koiGoldMat = new THREE.MeshStandardMaterial({ color: '#F5C443', roughness: 0.4 });
+        ownedMaterials.push(stoneMat, pondWaterMat, lilyMat, lotusMat, koiOrangeMat, koiGoldMat);
+
+        // Dark pond bed + translucent turquoise water oval
+        const bed = new THREE.Mesh(
+          addGeom(new THREE.CylinderGeometry(1.16, 1.16, 0.06, 22)),
+          this.stationSharedMats.castIronMat,
+        );
+        bed.scale.set(1.25, 1, 0.88);
+        bed.position.y = 0.03;
+        bed.receiveShadow = true;
+        root.add(bed);
+
+        const water = new THREE.Mesh(
+          addGeom(new THREE.CylinderGeometry(1.1, 1.1, 0.05, 22)),
+          pondWaterMat,
+        );
+        water.scale.set(1.24, 1, 0.86);
+        water.position.y = 0.12;
+        water.userData.skipGtao = true;
+        root.add(water);
+
+        // Ring of 14 rounded river stones around the perimeter
+        const stoneGeom = addGeom(new THREE.DodecahedronGeometry(0.24, 1));
+        for (let i = 0; i < 14; i += 1) {
+          const angle = (i / 14) * Math.PI * 2;
+          const rock = new THREE.Mesh(stoneGeom, stoneMat);
+          rock.scale.set(1.15, 0.58 + (i % 3) * 0.12, 0.95);
+          rock.position.set(Math.cos(angle) * 1.38, 0.14, Math.sin(angle) * 0.98);
+          rock.rotation.y = angle * 1.7;
+          rock.castShadow = true;
+          rock.receiveShadow = true;
+          root.add(rock);
+        }
+
+        // 3 floating lily pads + a pink lotus flower
+        const padGeom = addGeom(new THREE.CylinderGeometry(0.22, 0.22, 0.02, 12));
+        const padPositions: readonly [number, number][] = [
+          [-0.52, -0.22],
+          [0.48, 0.24],
+          [-0.12, 0.34],
+        ];
+        for (const [lx, lz] of padPositions) {
+          const pad = new THREE.Mesh(padGeom, lilyMat);
+          pad.position.set(lx, 0.155, lz);
+          pad.userData.skipGtao = true;
+          root.add(pad);
+        }
+        const lotus = new THREE.Mesh(addGeom(new THREE.ConeGeometry(0.11, 0.14, 7)), lotusMat);
+        lotus.rotation.x = Math.PI;
+        lotus.position.set(-0.52, 0.23, -0.22);
+        root.add(lotus);
+
+        // 2 cheerful koi fish right beneath the water surface
+        const koiGeom = addGeom(new THREE.CapsuleGeometry(0.055, 0.22, 4, 8));
+        const koi1 = new THREE.Mesh(koiGeom, koiOrangeMat);
+        koi1.rotation.z = Math.PI * 0.5;
+        koi1.rotation.y = 0.55;
+        koi1.position.set(0.14, 0.11, -0.14);
+        root.add(koi1);
+
+        const koi2 = new THREE.Mesh(koiGeom, koiGoldMat);
+        koi2.rotation.z = Math.PI * 0.5;
+        koi2.rotation.y = -2.1;
+        koi2.position.set(-0.22, 0.11, 0.08);
+        root.add(koi2);
         break;
       }
     }

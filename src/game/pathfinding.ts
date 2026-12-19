@@ -1,11 +1,11 @@
-import { CART_BOUNDS, WORLD_HEIGHT, WORLD_WIDTH } from './config';
+import { CART_BOUNDS, WORLD_HEIGHT, WORLD_WIDTH, YARD_BOUNDS } from './config';
 import type { GameState, Rect, Vec2 } from './types';
 
-const CELL_SIZE = 32;
-const GRID_COLS = Math.ceil(WORLD_WIDTH / CELL_SIZE); // 40
-const GRID_ROWS = Math.ceil((WORLD_HEIGHT + 48) / CELL_SIZE); // 26 (rows 0..25 covering exit apron y < 832)
+const CELL_SIZE = 16;
+const GRID_COLS = Math.ceil(WORLD_WIDTH / CELL_SIZE); // 80
+const GRID_ROWS = Math.ceil((WORLD_HEIGHT + 48) / CELL_SIZE); // 51 (covers exit apron y < 816)
 const TOTAL_CELLS = GRID_COLS * GRID_ROWS;
-const OBSTACLE_PAD = 14;
+const OBSTACLE_PAD = 10;
 
 const DIRS: readonly [number, number, number][] = [
   [1, 0, 1],
@@ -87,18 +87,30 @@ function buildBlockedGrid(rects: readonly Rect[]): void {
   blockedGrid.fill(0);
 
   // Keep yard perimeter fences & outer trees solid (leaving ONLY the southern center gate x ∈ [512..768] open!)
+  const northWallMaxRow = toRow(YARD_BOUNDS.minY - 16);
+  const southFenceStartRow = toRow(YARD_BOUNDS.maxY);
+  const gateMinCol = toCol(512);
+  const gateMaxCol = toCol(768);
+  const westFenceMaxCol = toCol(YARD_BOUNDS.minX - 24);
+  const eastFenceMinCol = toCol(YARD_BOUNDS.maxX + 24);
+
   for (let col = 0; col < GRID_COLS; col += 1) {
-    blockedGrid[cellIndex(col, 0)] = 1;
-    blockedGrid[cellIndex(col, 1)] = 1;
-    if (col < 16 || col > 23) {
-      for (let row = 22; row < GRID_ROWS; row += 1) {
+    for (let row = 0; row <= northWallMaxRow; row += 1) {
+      blockedGrid[cellIndex(col, row)] = 1;
+    }
+    if (col < gateMinCol || col > gateMaxCol) {
+      for (let row = southFenceStartRow; row < GRID_ROWS; row += 1) {
         blockedGrid[cellIndex(col, row)] = 1;
       }
     }
   }
   for (let row = 0; row < GRID_ROWS; row += 1) {
-    blockedGrid[cellIndex(0, row)] = 1;
-    blockedGrid[cellIndex(GRID_COLS - 1, row)] = 1;
+    for (let col = 0; col <= westFenceMaxCol; col += 1) {
+      blockedGrid[cellIndex(col, row)] = 1;
+    }
+    for (let col = eastFenceMinCol; col < GRID_COLS; col += 1) {
+      blockedGrid[cellIndex(col, row)] = 1;
+    }
   }
 
   for (const r of rects) {
@@ -118,7 +130,7 @@ function findNearestWalkableCell(col: number, row: number): [number, number] {
   if (!blockedGrid[cellIndex(col, row)]) {
     return [col, row];
   }
-  for (let radius = 1; radius <= 8; radius += 1) {
+  for (let radius = 1; radius <= 14; radius += 1) {
     let bestC = -1;
     let bestR = -1;
     let bestDistSq = Infinity;

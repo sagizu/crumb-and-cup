@@ -54,13 +54,21 @@ export function OrderTicketRail({
         tickets.map((ticket) => (
             <div
               key={ticket.customerId}
-              className={`order-ticket-card party-${ticket.partyKind}${ticket.isVip ? ' vip-ticket' : ''}`}
+              className={`order-ticket-card party-${ticket.partyKind}${ticket.isVip ? ' vip-ticket' : ''}${!ticket.arrivedAtCounter ? ' approaching-ticket' : ''}`}
             >
               <div className="ticket-head">
                 <span className="ticket-num">#{ticket.ticketNumber}</span>
                 <span className="ticket-party">
                   {ticket.isVip ? '⭐' : PARTY_ICON[ticket.partyKind]} {ticket.partyLabel}
                 </span>
+                {!ticket.arrivedAtCounter && (
+                  <span
+                    className="ticket-walking-tag"
+                    title="Approaching the counter — prepare their order!"
+                  >
+                    🚶
+                  </span>
+                )}
                 <span
                   className="ticket-seat-tag"
                   title={ticket.seatKind === 'table' ? 'Dine-In (uses clean tray)' : 'Take-Away'}
@@ -72,10 +80,15 @@ export function OrderTicketRail({
               <div className="ticket-items">
                 {ticket.items.map((entry, idx) => {
                   const matchP1 =
-                    orderBoardOwned && !entry.done && !p1Used && p1Held === entry.item;
+                    orderBoardOwned &&
+                    ticket.arrivedAtCounter &&
+                    !entry.done &&
+                    !p1Used &&
+                    p1Held === entry.item;
                   if (matchP1) p1Used = true;
                   const matchP2 =
                     orderBoardOwned &&
+                    ticket.arrivedAtCounter &&
                     !entry.done &&
                     !p2Used &&
                     !matchP1 &&

@@ -8,13 +8,19 @@ import {
   DAY_WEATHER_META,
   ITEM_LABELS,
   MENU_PRICES,
+  MOVABLE_STATION_KINDS,
+  SEASON_META,
   UPGRADE_CATALOG,
   YARD_PROP_CATALOG,
   formatClockTime,
   getDailyGoalTargets,
+  getDayOfSeason,
   getDayPeriod,
+  getRegularFriendshipLevel,
   getReputationForHearts,
+  getSeasonForDay,
   getWeatherForDay,
+  getYearForDay,
 } from '../game/config';
 import {
   buyUpgrade,
@@ -26,6 +32,8 @@ import {
   getActiveOrderTickets,
   getBehindBackAlerts,
   getPlayerPrompt,
+  getUpgradeLockReason,
+  getYardCharmTipBonus,
   moveYardItem,
   selectDecorItem,
   setCameraMode,
@@ -45,6 +53,7 @@ import { clearSavedGame, loadSavedGame, persistSavedGame } from '../game/save';
 import type {
   BehindBackAlert,
   CameraMode,
+  DailyContractState,
   DayDurationSeconds,
   DayMedal,
   DayWeather,
@@ -55,6 +64,7 @@ import type {
   ItemKind,
   MenuItemKind,
   PlayerStationPrompt,
+  SeasonKind,
   SoundEventKind,
   SplitLayout,
   UpgradeId,
@@ -99,8 +109,15 @@ function mapSoundToHaptic(kind: SoundEventKind): HapticPreset | null {
 
 interface HudSnapshot {
   dayNumber: number;
+  season: SeasonKind;
+  isFestivalDay: boolean;
   dailySpecial: MenuItemKind;
   weather: DayWeather;
+  dailyContract: DailyContractState;
+  cozyStamps: number;
+  regulars: Record<string, number>;
+  dailyWholesaleCost: number;
+  dailyStaffShare: number;
   clockText: string;
   periodLabel: string;
   garlandsOn: boolean;
@@ -121,6 +138,7 @@ interface HudSnapshot {
   criticReview: string | null;
   purchasedUpgrades: UpgradeId[];
   yardPropCount: number;
+  yardCharmBonus: number;
   statusHint: string;
   connectedGamepads: number;
 }
@@ -197,6 +215,8 @@ export function App() {
   }
 
   const [modal, setModal] = useState<ActiveModal>('none');
+  const modalRef = useRef<ActiveModal>('none');
+  modalRef.current = modal;
   const [endDayTab, setEndDayTab] = useState<EndDayTab>('summary');
   const [confirmReset, setConfirmReset] = useState(false);
   const [playerPrompts, setPlayerPrompts] = useState<
@@ -242,8 +262,15 @@ export function App() {
     const s = stateRef.current!;
     return {
       dayNumber: s.dayNumber,
+      season: s.season,
+      isFestivalDay: s.isFestivalDay,
       dailySpecial: s.dailySpecial,
       weather: s.weather,
+      dailyContract: { ...s.dailyContract },
+      cozyStamps: s.cozyStamps,
+      regulars: { ...s.regulars },
+      dailyWholesaleCost: s.dailyWholesaleCost,
+      dailyStaffShare: s.dailyStaffShare,
       clockText: formatClockTime(s.dayTimeMinutes),
       periodLabel: DAY_WAVES[getDayPeriod(s.dayTimeMinutes)].label,
       garlandsOn: s.garlandsOn,
@@ -264,6 +291,7 @@ export function App() {
       criticReview: s.criticReview,
       purchasedUpgrades: [...s.purchasedUpgrades],
       yardPropCount: s.yardProps.length,
+      yardCharmBonus: getYardCharmTipBonus(s),
       statusHint: '',
       connectedGamepads: 0,
     };
@@ -340,9 +368,131 @@ export function App() {
       const dt = (now - lastTs) / 1000;
       lastTs = now;
 
-      const snapshot = input.poll();
       const state = stateRef.current!;
-      stepGame(state, snapshot, dt);
+      const modalOpen = modalRef.current !== 'none';
+      const uiInteractive = modalOpen || state.dayEnded || state.decorMode;
+      const uiNav = input.pollUiNav(Math.min(dt, 0.05), uiInteractive);
+
+      // 2-Controller Couch Co-op UI & Decor Navigation!
+      if (uiNav.startPressed) {
+        if (modalRef.current !== 'none') {
+          setModal('none');
+          setConfirmReset(false);
+        } else if (!state.dayEnded && !state.decorMode) {
+          setModal('settings');
+        }
+      }
+      if (uiNav.cancelPressed) {
+        if (modalRef.current !== 'none') {
+          setModal('none');
+          setConfirmReset(false);
+        } else if (state.decorMode) {
+          draggingDecorRef.current = false;
+          setDecorMode(state, false);
+          persistSavedGame(state);
+        }
+      }
+      if (modalOpen || (state.dayEnded && !state.decorMode)) {
+        if (!modalOpen && state.dayEnded) {
+          if (uiNav.tabPrevPressed) setEndDayTab('summary');
+          if (uiNav.tabNextPressed) setEndDayTab('shop');
+          if (uiNav.quickNextDayPressed) {
+            startNextDay(state);
+            persistSavedGame(state);
+            setEndDayTab('summary');
+          }
+        }
+        const dialogs = document.querySelectorAll<HTMLElement>('[role="dialog"]');
+        const dialog = dialogs[dialogs.length - 1] ?? null;
+        if (dialog) {
+          const focusables = Array.from(
+            dialog.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'),
+          );
+          if (focusables.length > 0) {
+            const activeIdx = focusables.indexOf(document.activeElement as HTMLButtonElement);
+            if (uiNav.dirX !== 0 || uiNav.dirY !== 0) {
+              const delta = uiNav.dirY !== 0 ? uiNav.dirY : uiNav.dirX;
+              const nextIdx =
+                activeIdx === -1
+                  ? 0
+                  : (activeIdx + delta + focusables.length) % focusables.length;
+              focusables[nextIdx].focus();
+              focusables[nextIdx].scrollIntoView({ block: 'nearest' });
+            } else if (uiNav.confirmPressed) {
+              const targetBtn = activeIdx >= 0 ? focusables[activeIdx] : focusables[0];
+              targetBtn?.click();
+            }
+          }
+        }
+      } else if (state.decorMode) {
+        const movableIds: string[] = [
+          ...state.stations
+            .filter((s) => MOVABLE_STATION_KINDS.has(s.kind))
+            .map((s) => s.id),
+          ...state.yardProps.map((p) => p.id),
+        ];
+        if (uiNav.confirmPressed && movableIds.length > 0) {
+          const idx = state.selectedDecorId ? movableIds.indexOf(state.selectedDecorId) : -1;
+          const nextId = movableIds[(idx + 1) % movableIds.length];
+          selectDecorItem(state, nextId);
+          audioRef.current?.play('snap_tick');
+        }
+        if ((uiNav.dirX !== 0 || uiNav.dirY !== 0) && movableIds.length > 0) {
+          const activeId = state.selectedDecorId ?? movableIds[0];
+          if (!state.selectedDecorId) selectDecorItem(state, activeId);
+          const target =
+            state.stations.find((s) => s.id === activeId) ??
+            state.yardProps.find((p) => p.id === activeId);
+          if (target) {
+            const moved = moveYardItem(
+              state,
+              activeId,
+              target.x + target.w * 0.5 + uiNav.dirX * 28,
+              target.y + target.h * 0.5 + uiNav.dirY * 28,
+            );
+            if (moved) {
+              persistSavedGame(state);
+            }
+          }
+        }
+        if (uiNav.quickNextDayPressed) {
+          startNextDay(state);
+          persistSavedGame(state);
+          setEndDayTab('summary');
+        }
+      }
+
+      let connectedGamepads = 0;
+      if (!modalOpen) {
+        if (state.dayEnded || state.decorMode) {
+          // Freeze avatar movement during End-of-Day Shop & Decor Mode while still animating ambient particles & departing guests!
+          if (typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function') {
+            for (const pad of navigator.getGamepads()) {
+              if (pad && pad.connected) connectedGamepads += 1;
+            }
+          }
+          const neutralFrame = {
+            moveX: 0,
+            moveY: 0,
+            pickupPressed: false,
+            actionPressed: false,
+            secondaryActionPressed: false,
+          };
+          stepGame(
+            state,
+            { p1: neutralFrame, p2: neutralFrame, connectedGamepads },
+            dt,
+          );
+        } else {
+          const snapshot = input.poll();
+          connectedGamepads = snapshot.connectedGamepads;
+          stepGame(state, snapshot, dt);
+        }
+      } else if (typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function') {
+        for (const pad of navigator.getGamepads()) {
+          if (pad && pad.connected) connectedGamepads += 1;
+        }
+      }
 
       if (state.dayEnded && !wasDayEnded) {
         wasDayEnded = true;
@@ -381,18 +531,20 @@ export function App() {
           ? (espStation?.progress ?? 0)
           : 0;
       audioRef.current?.tickLiveSteam(
-        (sideSteaming || deckSteaming) && !state.dayEnded,
+        (sideSteaming || deckSteaming) && !state.dayEnded && !modalOpen,
         steamProg,
       );
 
       // Facing South (+Y) toward the sunlit Serving Window opens up garden birdsong & breeze!
       const avgSouthLook =
         (Math.max(0, state.players[0].facingY) + Math.max(0, state.players[1].facingY)) * 0.5;
-      audioRef.current?.tickAmbient(
-        state.dayTimeMinutes,
-        Math.min(dt, 0.05),
-        state.settings.cameraMode === 'first_person' ? avgSouthLook : 0.75,
-      );
+      if (!modalOpen) {
+        audioRef.current?.tickAmbient(
+          state.dayTimeMinutes,
+          Math.min(dt, 0.05),
+          state.settings.cameraMode === 'first_person' ? avgSouthLook : 0.75,
+        );
+      }
 
       renderer.render(state);
 
@@ -487,7 +639,7 @@ export function App() {
           const ticketSig = `1|${p1Held ?? ''}|${p2Held ?? ''}|${nextTickets
             .map(
               (tk) =>
-                `${tk.ticketNumber}:${Math.round(tk.patienceRatio * 20)}:${tk.items
+                `${tk.ticketNumber}:${tk.arrivedAtCounter ? 1 : 0}:${Math.round(tk.patienceRatio * 20)}:${tk.items
                   .map((it) => `${it.item}${it.done ? 1 : 0}`)
                   .join(',')}`,
             )
@@ -504,12 +656,22 @@ export function App() {
         const clockText = formatClockTime(state.dayTimeMinutes);
         const periodLabel = DAY_WAVES[getDayPeriod(state.dayTimeMinutes)].label;
 
+        const yardCharmBonus = getYardCharmTipBonus(state);
+
         setHud((prev) => {
           if (
             prev.clockText === clockText &&
             prev.periodLabel === periodLabel &&
+            prev.season === state.season &&
+            prev.isFestivalDay === state.isFestivalDay &&
             prev.dailySpecial === state.dailySpecial &&
             prev.weather === state.weather &&
+            prev.dailyContract.progress === state.dailyContract.progress &&
+            prev.dailyContract.completed === state.dailyContract.completed &&
+            prev.dailyContract.kind === state.dailyContract.kind &&
+            prev.cozyStamps === state.cozyStamps &&
+            prev.dailyWholesaleCost === state.dailyWholesaleCost &&
+            prev.dailyStaffShare === state.dailyStaffShare &&
             prev.garlandsOn === state.garlandsOn &&
             prev.dayEnded === state.dayEnded &&
             prev.decorMode === state.decorMode &&
@@ -528,16 +690,24 @@ export function App() {
             prev.criticReview === state.criticReview &&
             prev.purchasedUpgrades.length === state.purchasedUpgrades.length &&
             prev.yardPropCount === state.yardProps.length &&
+            prev.yardCharmBonus === yardCharmBonus &&
             prev.statusHint === visibleHint &&
-            prev.connectedGamepads === snapshot.connectedGamepads &&
+            prev.connectedGamepads === connectedGamepads &&
             prev.dayNumber === state.dayNumber
           ) {
             return prev;
           }
           return {
             dayNumber: state.dayNumber,
+            season: state.season,
+            isFestivalDay: state.isFestivalDay,
             dailySpecial: state.dailySpecial,
             weather: state.weather,
+            dailyContract: { ...state.dailyContract },
+            cozyStamps: state.cozyStamps,
+            regulars: { ...state.regulars },
+            dailyWholesaleCost: state.dailyWholesaleCost,
+            dailyStaffShare: state.dailyStaffShare,
             clockText,
             periodLabel,
             garlandsOn: state.garlandsOn,
@@ -558,8 +728,9 @@ export function App() {
             criticReview: state.criticReview,
             purchasedUpgrades: [...state.purchasedUpgrades],
             yardPropCount: state.yardProps.length,
+            yardCharmBonus,
             statusHint: visibleHint,
-            connectedGamepads: snapshot.connectedGamepads,
+            connectedGamepads,
           };
         });
       }
@@ -828,11 +999,17 @@ export function App() {
             <span className="brand-dot" />
             Crumb &amp; Cup
           </div>
-          <div className="hud-pill" aria-label="Day and Clock">
+          <div
+            className="hud-pill"
+            aria-label="Season, Day and Clock"
+            title={`${SEASON_META[hud.season].icon} ${SEASON_META[hud.season].label} · Year ${getYearForDay(hud.dayNumber)} · Day ${getDayOfSeason(hud.dayNumber)}/21 (Total Day ${hud.dayNumber})${hud.isFestivalDay ? ` · 🎉 ${SEASON_META[hud.season].festivalName}!` : ''}`}
+          >
             <span>
-              Day {hud.dayNumber} · {hud.clockText}
+              {SEASON_META[hud.season].icon} D{hud.dayNumber} · {hud.clockText}
             </span>
-            {hud.isRushHour && hud.isOpen && !hud.dayEnded ? (
+            {hud.isFestivalDay && hud.isOpen && !hud.dayEnded ? (
+              <span className="status-badge festival">🎉 Festival</span>
+            ) : hud.isRushHour && hud.isOpen && !hud.dayEnded ? (
               <span className="status-badge rush">⚡ Rush</span>
             ) : hud.garlandsOn ? (
               <span className="status-badge sunset">✨ {hud.periodLabel}</span>
@@ -847,14 +1024,15 @@ export function App() {
           </div>
           {(() => {
             const rep = getReputationForHearts(hud.cozyHearts);
+            const tipPct = Math.round(rep.tipMultiplier * 100);
             const nextHint = rep.nextHearts
               ? `${hud.cozyHearts}/${rep.nextHearts} ♥ to ${rep.stars + 1}★`
-              : 'Max 5★ Prestige!';
+              : 'Max 10★ Grand Oasis!';
             return (
               <div
                 className="hud-pill rep-pill"
                 aria-label="Cozy Hearts and Café Reputation"
-                title={`${rep.stars}★ ${rep.title} (+${rep.tipBonus}c/order · ${rep.maxCustomers} max guests) · ${nextHint}`}
+                title={`${rep.stars}★ ${rep.title} (+${tipPct}% tips · ${rep.maxCustomers} max guests) · ${nextHint}`}
               >
                 <span>
                   ♥ {hud.cozyHearts} · <strong className="rep-stars">{rep.stars}★</strong>
@@ -901,7 +1079,7 @@ export function App() {
               <div
                 className="hud-pill"
                 aria-label="Daily Goal Progress"
-                title={`Bronze ${goals.bronze} · Silver ${goals.silver} · Gold ${goals.gold}`}
+                title={`Bronze ${goals.bronze} · Silver ${goals.silver} · Gold ${goals.gold} · Contract: ${hud.dailyContract.title} (${hud.dailyContract.progress}/${hud.dailyContract.target})`}
               >
                 <span>
                   {icon} {hud.dailyServed}/{nextGoal}
@@ -991,8 +1169,8 @@ export function App() {
           <span>
             🌿 <strong>Yard Decor Mode:</strong>{' '}
             {selectedDecorLabel
-              ? `Selected ${selectedDecorLabel} — click or drag anywhere in the yard`
-              : 'Click any picnic table, planter, dog bowl, sign, or prop to move it'}
+              ? `Selected ${selectedDecorLabel} — drag, or use D-Pad/Stick + A (Cycle) · B (Back)`
+              : 'Click any table/prop to drag, or press A on Gamepad to cycle & Stick to move'}
           </span>
           <button
             type="button"
@@ -1032,9 +1210,13 @@ export function App() {
           <div className="settings-card endday-card">
             <div className="settings-header">
               <h2 className="settings-title">
-                ✨ Day {hud.dayNumber} Complete!
+                {hud.isFestivalDay
+                  ? `🎉 ${SEASON_META[hud.season].festivalName} Complete!`
+                  : `✨ ${SEASON_META[hud.season].icon} ${SEASON_META[hud.season].label} · Day ${hud.dayNumber} Complete!`}
               </h2>
-              <span className="status-badge sunset">No Timer · Auto-Saved</span>
+              <span className="status-badge sunset">
+                Year {getYearForDay(hud.dayNumber)} · No Timer · Auto-Saved
+              </span>
             </div>
 
             <div className="tab-row">
@@ -1061,32 +1243,47 @@ export function App() {
                   Spend your coins on cozy upgrades, arrange your yard freely,
                   and open tomorrow whenever you&apos;re ready.
                 </p>
-                <div className="summary-stats">
+                <div className="summary-stats summary-stats-4">
                   <div className="stat-box">
                     <div className="stat-value">☕ {hud.dailyServed}</div>
                     <div className="stat-label">Guests Served</div>
                   </div>
                   <div className="stat-box">
-                    <div className="stat-value">🪙 +{hud.dailyCoins}</div>
-                    <div className="stat-label">Coins Earned</div>
+                    <div className="stat-value">
+                      🪙 +{Math.max(0, hud.dailyCoins - hud.dailyWholesaleCost - hud.dailyStaffShare)}
+                    </div>
+                    <div className="stat-label">
+                      {hud.dailyWholesaleCost + hud.dailyStaffShare > 0
+                        ? `Net (${hud.dailyCoins} − ${hud.dailyWholesaleCost} supplies${hud.dailyStaffShare > 0 ? ` − ${hud.dailyStaffShare} staff` : ''})`
+                        : 'Coins Earned'}
+                    </div>
                   </div>
                   <div className="stat-box">
                     <div className="stat-value">♥ +{hud.dailyHearts}</div>
                     <div className="stat-label">Cozy Hearts</div>
                   </div>
+                  <div className="stat-box">
+                    <div className="stat-value">🎫 {hud.cozyStamps}</div>
+                    <div className="stat-label">Cozy Stamps</div>
+                  </div>
                 </div>
                 {(() => {
                   const goals = getDailyGoalTargets(hud.dayNumber, difficulty, dayDuration);
                   const rep = getReputationForHearts(hud.cozyHearts);
+                  const tipPct = Math.round(rep.tipMultiplier * 100);
                   const nextWeather = DAY_WEATHER_META[getWeatherForDay(hud.dayNumber + 1)];
+                  const nextSeason = SEASON_META[getSeasonForDay(hud.dayNumber + 1)];
                   const medalLabel =
                     hud.dailyMedal === 'gold'
-                      ? '🥇 Gold Service Medal!'
+                      ? '🥇 Gold Service Medal (+1 🎫)!'
                       : hud.dailyMedal === 'silver'
                         ? '🥈 Silver Service Medal!'
                         : hud.dailyMedal === 'bronze'
                           ? '🥉 Bronze Service Medal!'
                           : '🎯 Daily Goal Progress';
+                  const knownRegulars = Object.entries(hud.regulars)
+                    .sort((a, b) => b[1] - a[1])
+                    .slice(0, 6);
                   return (
                     <>
                       <div className="medal-summary-bar">
@@ -1095,22 +1292,44 @@ export function App() {
                           Bronze {goals.bronze} · Silver {goals.silver} · Gold {goals.gold}
                         </span>
                       </div>
+                      <div
+                        className={`contract-summary-bar${hud.dailyContract.completed ? ' done' : ''}`}
+                      >
+                        <strong>
+                          {hud.dailyContract.completed ? '✅' : '📜'} Contract:{' '}
+                          {hud.dailyContract.title}
+                        </strong>
+                        <span>
+                          {hud.dailyContract.progress}/{hud.dailyContract.target} · Reward +
+                          {hud.dailyContract.rewardCoins}c &amp; +{hud.dailyContract.rewardStamps} 🎫
+                        </span>
+                      </div>
                       <div className="reputation-summary-bar">
                         <div>
                           <strong>
-                            {'★'.repeat(rep.stars)} {rep.title}
+                            {rep.stars}★ {rep.title}
                           </strong>{' '}
                           <span>
-                            (+{rep.tipBonus}c/order · {rep.maxCustomers} max guests)
+                            (+{tipPct}% tips · {rep.maxCustomers} max guests)
                           </span>
                         </div>
                         <span>
                           {rep.nextHearts
                             ? `${hud.cozyHearts}/${rep.nextHearts} ♥ to ${rep.stars + 1}★`
-                            : 'Max 5★ Oasis!'}
-                          {' · '}Tomorrow: {nextWeather.icon} {nextWeather.shortTag}
+                            : 'Max 10★ Grand Oasis!'}
+                          {' · '}Tomorrow: {nextSeason.icon} {nextWeather.icon} {nextWeather.shortTag}
                         </span>
                       </div>
+                      {knownRegulars.length > 0 && (
+                        <div className="regulars-strip" aria-label="Neighborhood Regulars">
+                          <span className="regulars-label">💛 Regulars:</span>
+                          {knownRegulars.map(([name, visits]) => (
+                            <span key={name} className="regular-chip">
+                              {name} <strong>Lv{getRegularFriendshipLevel(visits)}</strong>
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </>
                   );
                 })()}
@@ -1126,43 +1345,65 @@ export function App() {
               </>
             ) : (
               <div>
-                <span className="settings-label">Cart &amp; Yard Upgrades</span>
-                <div className="shop-grid">
-                  {UPGRADE_CATALOG.map((upg) => {
-                    const owned = hud.purchasedUpgrades.includes(upg.id);
-                    const canAfford = hud.coins >= upg.price;
-                    return (
-                      <div
-                        key={upg.id}
-                        className={`shop-item ${owned ? 'owned' : ''}`}
-                      >
-                        <div>
-                          <div className="shop-item-head">
-                            <span>
-                              {upg.icon} {upg.name}
-                            </span>
-                          </div>
-                          <p className="shop-item-desc">{upg.description}</p>
-                        </div>
-                        {owned ? (
-                          <span className="owned-tag">Owned ✓</span>
-                        ) : (
-                          <button
-                            type="button"
-                            className="buy-btn"
-                            disabled={!canAfford}
-                            onClick={() => handleBuyUpgrade(upg.id)}
-                          >
-                            Buy · 🪙 {upg.price}
-                          </button>
-                        )}
+                {(
+                  [
+                    [1, 'Tier 1 · Cart Foundations (Days 1–16)'],
+                    [2, 'Tier 2 · Busy Yard & Staff (Days 17–40)'],
+                    [3, 'Tier 3 · Artisan Craft & Patio (Days 41–72)'],
+                    [4, 'Tier 4 · Grand Botanical Estate (Days 73–105+)'],
+                  ] as const
+                ).map(([tierNum, tierHeading]) => {
+                  const tierItems = UPGRADE_CATALOG.filter((u) => u.tier === tierNum);
+                  return (
+                    <div key={tierNum} className="shop-tier-group">
+                      <span className="settings-label">{tierHeading}</span>
+                      <div className="shop-grid">
+                        {tierItems.map((upg) => {
+                          const owned = hud.purchasedUpgrades.includes(upg.id);
+                          const lockReason =
+                            !owned && stateRef.current
+                              ? getUpgradeLockReason(stateRef.current, upg.id)
+                              : null;
+                          const canAfford = hud.coins >= upg.price;
+                          return (
+                            <div
+                              key={upg.id}
+                              className={`shop-item ${owned ? 'owned' : ''}${lockReason ? ' locked' : ''}`}
+                            >
+                              <div>
+                                <div className="shop-item-head">
+                                  <span>
+                                    {upg.icon} {upg.name}
+                                  </span>
+                                </div>
+                                <p className="shop-item-desc">{upg.description}</p>
+                              </div>
+                              {owned ? (
+                                <span className="owned-tag">Owned ✓</span>
+                              ) : lockReason ? (
+                                <span className="lock-tag" title={lockReason}>
+                                  🔒 {lockReason}
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="buy-btn"
+                                  disabled={!canAfford}
+                                  onClick={() => handleBuyUpgrade(upg.id)}
+                                >
+                                  Buy · 🪙 {upg.price}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
-                    );
-                  })}
-                </div>
+                    </div>
+                  );
+                })}
 
                 <span className="settings-label">
-                  Placeable 3D Yard Decor (Move Freely in Decor Mode)
+                  Placeable 3D Yard Decor · Yard Charm Seated Bonus: +{hud.yardCharmBonus}c
                 </span>
                 <div className="shop-grid">
                   {YARD_PROP_CATALOG.map((prop) => {
@@ -1174,6 +1415,7 @@ export function App() {
                             <span>
                               {prop.icon} {prop.name}
                             </span>
+                            <span className="charm-pill">✨ +{prop.charm} Charm</span>
                           </div>
                           <p className="shop-item-desc">{prop.description}</p>
                         </div>
@@ -1208,6 +1450,12 @@ export function App() {
                 ☀️ Open Day {hud.dayNumber + 1} (07:00)
               </button>
             </div>
+            {hud.connectedGamepads > 0 && (
+              <div className="gamepad-ui-hint">
+                🎮 D-Pad/Stick: Navigate · A: Select · LB/RB: Summary/Shop · Y: Open Day{' '}
+                {hud.dayNumber + 1}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1306,10 +1554,10 @@ export function App() {
                   <div>
                     <strong>★ Sweet Spot, Spills &amp; VIP Critic:</strong> Tap Pickup/Action inside
                     the <strong>gold ring zone (68%–96%)</strong> while brewing, whisking, kneading,
-                    or slicing for a <strong>★ Perfect (+3 coins &amp; +1 ♥)</strong> early pull!
-                    Wipe coffee spills with Action 1 (<code>Q</code> / <code>/</code>), wash Dirty
-                    Trays at the Sink, refill stations with a Pantry Basket, and impress the{' '}
-                    <strong>12:30 VIP Critic</strong> for +25 coins &amp; a 5-star review!
+                    or slicing for a <strong>★ Perfect (+2 coins, or +1c/croissant &amp; +1 ♥)</strong>{' '}
+                    early pull! Wipe coffee spills with Action 1 (<code>Q</code> / <code>/</code>),
+                    wash Dirty Trays at the Sink, refill stations with a Pantry Basket, and impress
+                    the <strong>12:30 VIP Critic</strong> for +{COZY_BONUSES.vipTipCoins} coins &amp; a 5-star review!
                   </div>
                 </div>
               </div>
@@ -1336,7 +1584,7 @@ export function App() {
                   <span className="tag-swatch pad" />
                   <div>
                     <strong>Gamepads (Best for POV!):</strong> Left Stick Move · Right Stick Look · <code>B</code>/<code>LB</code> 180° Flip · <code>A</code>/<code>RT</code> Pickup ·{' '}
-                    <code>X</code>/Square Action 1 · <code>Y</code>/Triangle Action 2
+                    <code>X</code>/Square Action 1 · <code>Y</code>/Triangle Action 2 · <code>Start</code> Pause/Settings
                   </div>
                 </div>
               </div>
