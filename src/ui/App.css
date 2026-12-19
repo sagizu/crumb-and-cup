@@ -26,16 +26,16 @@
   height: 100%;
 }
 
-/* Compact, Airy Top HUD — single clean row leaving the Crumb & Cup signboard unobstructed */
+/* Compact, Airy Top HUD — single clean row that stays 100% onscreen at 1280×680 */
 .hud-top {
   position: absolute;
   top: 8px;
-  left: 12px;
-  right: 12px;
+  left: 10px;
+  right: 10px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   pointer-events: none;
   z-index: 14;
 }
@@ -43,23 +43,24 @@
 .hud-group {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   pointer-events: auto;
   flex-wrap: nowrap;
+  min-width: 0;
 }
 
 .hud-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 11px;
-  border-radius: 12px;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 11px;
   background: rgba(29, 43, 37, 0.78);
   backdrop-filter: blur(10px);
   color: #f3ecdf;
   border: 1px solid rgba(226, 238, 222, 0.22);
   box-shadow: 0 6px 18px rgba(14, 22, 18, 0.28);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -1189,4 +1190,63 @@
   background: rgba(74, 52, 34, 0.88);
   border-color: rgba(235, 184, 108, 0.52);
   color: #fce2b6;
+}
+
+/* Live Barista & Nursery Sweet-Spot Timing Meter inside station prompts */
+.fp-prompt-card.sweet-active,
+.station-prompt-dock.sweet-active {
+  border-color: rgba(245, 202, 102, 0.88);
+  box-shadow:
+    0 10px 26px rgba(12, 20, 16, 0.38),
+    0 0 18px rgba(242, 193, 102, 0.42);
+}
+
+.sweet-meter-track {
+  position: relative;
+  width: 100%;
+  min-width: 168px;
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(16, 24, 20, 0.72);
+  border: 1px solid rgba(226, 238, 222, 0.24);
+  overflow: hidden;
+  margin: 2px 0 3px;
+}
+
+.sweet-meter-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(242, 193, 102, 0.45);
+  border-left: 1.5px solid rgba(255, 224, 138, 0.85);
+  border-right: 1.5px solid rgba(255, 224, 138, 0.85);
+}
+
+.sweet-meter-track.active .sweet-meter-zone {
+  background: rgba(114, 214, 152, 0.58);
+  border-color: #fde49c;
+}
+
+.sweet-meter-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #6ba382 0%, #e5a958 100%);
+  transition: width 0.07s linear;
+}
+
+.sweet-meter-track.active .sweet-meter-fill {
+  background: linear-gradient(90deg, #56b881 0%, #f5cb66 100%);
+}
+
+.sweet-meter-needle {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  width: 3px;
+  transform: translateX(-50%);
+  background: #fffbf2;
+  box-shadow: 0 0 6px rgba(255, 246, 214, 0.9);
 }

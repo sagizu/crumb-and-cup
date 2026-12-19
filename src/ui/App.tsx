@@ -29,13 +29,14 @@ import {
   setDayDuration,
   setDecorMode,
   setDifficulty,
+  setHapticsEnabled,
   setMuted,
   setSplitLayout,
   startNextDay,
   stepGame,
   type OrderTicketSnapshot,
 } from '../game/engine';
-import { InputManager } from '../game/input';
+import { InputManager, type HapticPreset } from '../game/input';
 import { CrumbAndCupRenderer } from '../game/renderer';
 import { clearSavedGame, loadSavedGame, persistSavedGame } from '../game/save';
 import type {
@@ -50,6 +51,7 @@ import type {
   ItemKind,
   MenuItemKind,
   PlayerStationPrompt,
+  SoundEventKind,
   SplitLayout,
   UpgradeId,
   YardPropKind,
@@ -62,6 +64,34 @@ import { OrderTicketRail } from './OrderTicketRail';
 import { SplitScreenHud } from './SplitScreenHud';
 import { StationPrompts } from './StationPrompts';
 import './App.css';
+
+function mapSoundToHaptic(kind: SoundEventKind): HapticPreset | null {
+  switch (kind) {
+    case 'sweet_spot':
+      return 'sweet_spot';
+    case 'serve':
+      return 'serve';
+    case 'combo':
+    case 'celebration':
+    case 'oven_bell':
+      return 'celebration';
+    case 'grind':
+    case 'brew':
+    case 'froth':
+    case 'dough_pat':
+    case 'syrup_pump':
+    case 'plant_wrap':
+    case 'mist_spray':
+    case 'wash':
+    case 'water':
+      return 'craft';
+    case 'pickup':
+    case 'drop':
+      return 'pickup';
+    default:
+      return null;
+  }
+}
 
 interface HudSnapshot {
   dayNumber: number;
@@ -200,6 +230,9 @@ export function App() {
   const [muted, setMutedState] = useState<boolean>(
     stateRef.current.settings.muted,
   );
+  const [hapticsEnabled, setHapticsEnabledState] = useState<boolean>(
+    stateRef.current.settings.hapticsEnabled,
+  );
   const [hud, setHud] = useState<HudSnapshot>(() => {
     const s = stateRef.current!;
     return {
@@ -317,6 +350,12 @@ export function App() {
 
       for (const sound of drainPendingSounds(state)) {
         audioRef.current?.play(sound.kind, sound.playerId);
+        if (state.settings.hapticsEnabled) {
+          const preset = mapSoundToHaptic(sound.kind);
+          if (preset) {
+            input.triggerHaptic(sound.playerId ?? 'both', preset);
+          }
+        }
       }
 
       // Live progress-coupled milk steaming hiss & window-facing garden acoustics!
@@ -360,7 +399,7 @@ export function App() {
         const p2Prompt = getPlayerPrompt(state, 1);
         const serializePrompt = (p: PlayerStationPrompt | null) =>
           p
-            ? `${p.playerId}:${p.inputMode}:${p.title}:${p.stationId ?? ''}:${p.dogId ?? ''}:${p.subtitle ?? ''}:${p.actions.map((a) => `${a.slot}=${a.label}`).join(',')}`
+            ? `${p.playerId}:${p.inputMode}:${p.title}:${p.stationId ?? ''}:${p.dogId ?? ''}:${p.subtitle ?? ''}:${p.progress !== undefined ? Math.round(p.progress * 40) : ''}:${p.sweetSpot?.active ? 1 : 0}:${p.actions.map((a) => `${a.slot}=${a.label}`).join(',')}`
             : 'none';
         const promptSig = `${serializePrompt(p1Prompt)}|${serializePrompt(p2Prompt)}`;
         if (promptSig !== lastPromptSig) {
@@ -580,6 +619,14 @@ export function App() {
     }
   };
 
+  const handleToggleHaptics = (enabled: boolean) => {
+    setHapticsEnabledState(enabled);
+    if (stateRef.current) {
+      setHapticsEnabled(stateRef.current, enabled);
+      persistSavedGame(stateRef.current);
+    }
+  };
+
   const handleRequestMouseLook = () => {
     const canvas = canvasRef.current;
     if (!canvas || cameraMode !== 'first_person') return;
@@ -647,6 +694,7 @@ export function App() {
     setCameraModeState(fresh.settings.cameraMode);
     setSplitLayoutState(fresh.settings.splitLayout);
     setMutedState(fresh.settings.muted);
+    setHapticsEnabledState(fresh.settings.hapticsEnabled);
     audioRef.current?.setMuted(fresh.settings.muted);
     setConfirmReset(false);
     setModal('none');
@@ -1150,6 +1198,22 @@ export function App() {
                 </div>
                 <div className="control-row">
                   <div>
+                    <strong>🍮 Caramel Latte ({MENU_PRICES.caramel_latte} coins):</strong> Hold a
+                    Latte at the <strong>Serving Counter</strong> or Espresso Bar and press Action 2
+                    (<code>F</code> / <code>.</code> / <code>Y</code>) to pump golden Caramel Syrup!
+                  </div>
+                </div>
+                <div className="control-row">
+                  <div>
+                    <strong>🪴 Botanical Nursery ({MENU_PRICES.potted_monstera} / {MENU_PRICES.potted_fern} coins):</strong>{' '}
+                    Visit the <strong>Botanical Nursery</strong> on the right patio — Mist plants
+                    first (<code>E</code> / <code>Enter</code>) for a <strong>Lush +2c &amp; +♥</strong>{' '}
+                    bonus, then wrap a <strong>Monstera</strong> (<code>Q</code> / <code>/</code>) or{' '}
+                    <strong>Boston Fern</strong> (<code>F</code> / <code>.</code>)!
+                  </div>
+                </div>
+                <div className="control-row">
+                  <div>
                     <strong>🧊 Iced Latte ({MENU_PRICES.iced_latte} coins):</strong> Bring an
                     Espresso to the <strong>Cold &amp; Matcha Bar</strong> (<code>E</code> /{' '}
                     <code>Enter</code>) — or combine Espresso + Ice Cup!
@@ -1335,6 +1399,28 @@ export function App() {
                     {DAY_DURATION_LABELS[option]}
                   </button>
                 ))}
+              </div>
+            </div>
+
+            <div className="settings-section">
+              <span className="settings-label">
+                Controller Vibration (Gamepad Haptics · Auto-Saved)
+              </span>
+              <div className="duration-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
+                <button
+                  type="button"
+                  className={`duration-option ${hapticsEnabled ? 'active' : ''}`}
+                  onClick={() => handleToggleHaptics(true)}
+                >
+                  🎮 Vibration On
+                </button>
+                <button
+                  type="button"
+                  className={`duration-option ${!hapticsEnabled ? 'active' : ''}`}
+                  onClick={() => handleToggleHaptics(false)}
+                >
+                  🔇 Vibration Off
+                </button>
               </div>
             </div>
 

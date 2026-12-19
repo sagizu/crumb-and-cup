@@ -403,6 +403,31 @@ export class CozyAudio {
         this.playTone(784, 784, 0.32, 'sine', 0.06, 0.2);
         this.playTone(1046, 1046, 0.45, 'sine', 0.065, 0.3);
         break;
+      case 'syrup_pump':
+        // Tactile glass syrup pump glug + sweet golden caramel drizzle sparkle
+        this.playTone(this.jitter(290), 470, 0.075, 'triangle', 0.075, 0, pan);
+        this.playTone(this.jitter(760), 1040, 0.12, 'sine', 0.06, 0.055, pan);
+        this.playTone(1174, 1318, 0.14, 'sine', 0.05, 0.11, pan);
+        break;
+      case 'plant_wrap':
+        // Soft kraft-paper crinkle + gentle terracotta pot set-down
+        this.playSweptSteam(2200, 1400, 0.18, 0.032, pan);
+        this.playTone(this.jitter(210), 145, 0.07, 'triangle', 0.065, 0.06, pan);
+        this.playSweptSteam(1900, 1150, 0.16, 0.026, pan);
+        break;
+      case 'mist_spray':
+        // Fine sparkling botanical water-mist spritz
+        this.playSweptSteam(3400, 5200, 0.14, 0.038, pan);
+        this.playSweptSteam(3200, 4800, 0.14, 0.03, pan);
+        this.playTone(880, 1174, 0.16, 'sine', 0.05, 0.08, pan);
+        break;
+      case 'sweet_spot':
+        // Crisp shimmering 3-note golden Artisan Perfect harmonic chime!
+        this.playTone(784, 784, 0.16, 'sine', 0.08, 0, pan);
+        this.playTone(987, 987, 0.2, 'sine', 0.075, 0.055, pan);
+        this.playTone(1318, 1318, 0.34, 'sine', 0.085, 0.11, pan);
+        this.playTone(1568, 1568, 0.24, 'triangle', 0.04, 0.13, pan);
+        break;
     }
   }
 }

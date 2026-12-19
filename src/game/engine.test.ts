@@ -37,6 +37,7 @@ import {
   setCameraMode,
   setDayDuration,
   setDifficulty,
+  setHapticsEnabled,
   setSplitLayout,
   spawnCustomer,
   startNextDay,
@@ -918,5 +919,155 @@ describe('Crumb & Cup — Engine & Sprint 5 Overcooked × Leafy Corner', () => {
     expect(p1.interactGesture).toBe('serve');
     expect(guest.serveNodTimer).toBeGreaterThan(0.5);
     expect(state.pendingSounds.some((s) => s.kind === 'serve' && s.playerId === 1)).toBe(true);
+  });
+
+  it('supports the full Day-1 Botanical Nursery Stand loop (Mist -> Wrap Monstera/Fern -> Sweet Spot -> Serve -> Upgrade & Pantry Restock)', () => {
+    const state = createInitialState({ cameraMode: 'isometric' });
+    state.isOpen = false;
+    const nursery = state.stations.find((s) => s.id === 'nursery_stand')!;
+    const counter = state.stations.find((s) => s.id === 'counter')!;
+    const p2 = state.players[1];
+
+    expect(nursery).toBeDefined();
+    expect(nursery.stock).toBe(4);
+    expect(nursery.maxStock).toBe(4);
+
+    // Position P2 right beside the Botanical Nursery Stand
+    p2.x = nursery.x - 24;
+    p2.y = nursery.y + nursery.h * 0.5;
+    p2.facingX = 1;
+    p2.facingY = 0;
+    stepGame(state, emptyInput(), 0.016);
+
+    const idlePrompt = getPlayerPrompt(state, 1);
+    expect(idlePrompt?.actions.some((a) => a.slot === 'pickup' && a.label.includes('Mist'))).toBe(true);
+    expect(idlePrompt?.actions.some((a) => a.slot === 'action1' && a.label.includes('Monstera'))).toBe(true);
+    expect(idlePrompt?.actions.some((a) => a.slot === 'action2' && a.label.includes('Boston Fern'))).toBe(true);
+
+    // 1. Mist plants for Lush bonus (+1 Cozy Heart!)
+    const heartsBefore = state.cozyHearts;
+    const mistIn = emptyInput();
+    mistIn.p2.pickupPressed = true;
+    stepGame(state, mistIn, 0.016);
+    expect(nursery.isActive).toBe(true);
+    expect(state.cozyHearts).toBe(heartsBefore + 1);
+    expect(state.pendingSounds.some((s) => s.kind === 'mist_spray' && s.playerId === 2)).toBe(true);
+
+    // 2. Wrap Potted Monstera (Action 1) -> live prompt exposes progress + Sweet Spot window!
+    const wrapIn = emptyInput();
+    wrapIn.p2.actionPressed = true;
+    stepGame(state, wrapIn, 0.016);
+    expect(nursery.stock).toBe(3);
+    expect(nursery.processingOutput).toBe('potted_monstera');
+    expect(state.pendingSounds.some((s) => s.kind === 'plant_wrap' && s.playerId === 2)).toBe(true);
+
+    advanceTime(state, PROCESS_TIMES.wrapPlant * 0.8);
+    const sweetPrompt = getPlayerPrompt(state, 1);
+    expect(sweetPrompt?.progress).toBeGreaterThanOrEqual(SWEET_SPOT.min);
+    expect(sweetPrompt?.sweetSpot?.active).toBe(true);
+
+    // Pull in Sweet Spot -> Lush Misted + ★ Perfect Potted Monstera!
+    const pullIn = emptyInput();
+    pullIn.p2.actionPressed = true;
+    stepGame(state, pullIn, 0.016);
+    expect(nursery.item?.kind).toBe('potted_monstera');
+    expect(nursery.item?.warm).toBe(true);
+    expect(nursery.item?.perfect).toBe(true);
+    expect(state.pendingSounds.some((s) => s.kind === 'sweet_spot' && s.playerId === 2)).toBe(true);
+
+    // Pick up wrapped Monstera & serve customer with nursery_expansion upgrade!
+    state.coins = 500;
+    expect(buyUpgrade(state, 'nursery_expansion')).toBe(true);
+    expect(nursery.maxStock).toBe(8);
+    expect(nursery.stock).toBe(7);
+
+    const pickIn = emptyInput();
+    pickIn.p2.pickupPressed = true;
+    stepGame(state, pickIn, 0.016);
+    expect(p2.heldItem?.kind).toBe('potted_monstera');
+
+    const guest = spawnCustomer(state, 'potted_monstera', 'takeaway', false, null)!;
+    guest.x = guest.targetX;
+    guest.y = guest.targetY;
+    guest.path = [];
+    guest.phase = 'waiting_at_counter';
+    const coinsBefore = state.coins;
+    p2.x = counter.x + counter.w * 0.5;
+    p2.y = counter.y - 24;
+    p2.facingX = 0;
+    p2.facingY = 1;
+
+    const serveIn = emptyInput();
+    serveIn.p2.pickupPressed = true;
+    stepGame(state, serveIn, 0.016);
+    expect(p2.heldItem).toBeNull();
+    // Base (18) + Lush Misted (2) + Gold Ribbon (4) + Perfect (3) + Swift (2) = 29 (+ optional Special)
+    expect(state.coins - coinsBefore).toBeGreaterThanOrEqual(
+      MENU_PRICES.potted_monstera +
+        COZY_BONUSES.mistedPlantTipCoins +
+        COZY_BONUSES.nurseryUpgradeTipCoins +
+        SWEET_SPOT.bonusCoins,
+    );
+
+    // 3. Pantry Basket restocks Nursery Stand back to full 8/8!
+    p2.x = nursery.x - 24;
+    p2.y = nursery.y + nursery.h * 0.5;
+    p2.facingX = 1;
+    p2.facingY = 0;
+    p2.heldItem = { kind: 'supply_basket' };
+    const refillIn = emptyInput();
+    refillIn.p2.pickupPressed = true;
+    stepGame(state, refillIn, 0.016);
+    expect(nursery.stock).toBe(8);
+    expect(p2.heldItem).toBeNull();
+  });
+
+  it('infuses Latte into Caramel Latte at the Serving Counter preserving ★ Perfect, pays Artisan Syrup bonus, and persists hapticsEnabled', () => {
+    const state = createInitialState({ cameraMode: 'first_person' });
+    state.isOpen = false;
+    state.coins = 300;
+    expect(buyUpgrade(state, 'artisan_syrups')).toBe(true);
+
+    const counter = state.stations.find((s) => s.id === 'counter')!;
+    const p1 = state.players[0];
+    p1.x = counter.x + counter.w * 0.5;
+    p1.y = counter.y - 24;
+    p1.yaw = 0;
+    p1.facingX = 0;
+    p1.facingY = 1;
+    p1.heldItem = { kind: 'latte_cup', warm: true, perfect: true };
+    stepGame(state, emptyInput(), 0.016);
+
+    const prompt = getPlayerPrompt(state, 0);
+    expect(prompt?.actions.some((a) => a.slot === 'action2' && a.label.includes('Caramel Syrup'))).toBe(true);
+
+    // Pump Caramel Syrup (Action 2) -> transforms into ★ Perfect Caramel Latte!
+    const pumpIn = emptyInput();
+    pumpIn.p1.secondaryActionPressed = true;
+    stepGame(state, pumpIn, 0.016);
+    expect(p1.heldItem?.kind).toBe('caramel_latte');
+    expect(p1.heldItem?.perfect).toBe(true);
+    expect(state.pendingSounds.some((s) => s.kind === 'syrup_pump' && s.playerId === 1)).toBe(true);
+
+    // Serve Caramel Latte -> earns base (13) + Artisan Syrup (3) + Perfect (3) + Swift (2)
+    const guest = spawnCustomer(state, 'caramel_latte', 'takeaway', false, null)!;
+    guest.x = guest.targetX;
+    guest.y = guest.targetY;
+    guest.path = [];
+    guest.phase = 'waiting_at_counter';
+    const coinsBefore = state.coins;
+    const serveIn = emptyInput();
+    serveIn.p1.pickupPressed = true;
+    stepGame(state, serveIn, 0.016);
+    expect(state.coins - coinsBefore).toBeGreaterThanOrEqual(
+      MENU_PRICES.caramel_latte + COZY_BONUSES.artisanSyrupTipCoins + SWEET_SPOT.bonusCoins,
+    );
+
+    // Haptics setting persists cleanly across save/load
+    expect(state.settings.hapticsEnabled).toBe(true);
+    setHapticsEnabled(state, false);
+    const saved = serializeSaveState(state);
+    const reloaded = createInitialState({ savedData: saved });
+    expect(reloaded.settings.hapticsEnabled).toBe(false);
   });
 });

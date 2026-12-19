@@ -64,6 +64,7 @@ export const PROCESS_TIMES = {
   bakeCroissants: 9.5,
   bakeSourdough: 11.0,
   washCup: 2.2,
+  wrapPlant: 1.8,
 } as const;
 
 /** Active Barista & Chef Sweet Spot mastery window (0.68..0.96) — pull early for ★ Artisan Perfect! */
@@ -83,6 +84,8 @@ export const STATION_STOCK_CAPS = {
   doughFlourUpgraded: 10,
   coldBarBase: 6,
   coldBarUpgraded: 10,
+  nurseryBase: 4,
+  nurseryUpgraded: 8,
 } as const;
 
 export const TRAY_CAPACITY = {
@@ -94,22 +97,28 @@ export const CROISSANT_BATCH_SIZE = 4;
 export const DISPLAY_CASE_CAPACITY = 8;
 export const WARM_PASTRY_DURATION = 45; // seconds fresh from the oven
 
-/** Rebalanced 7-item artisan menu prices */
+/** Rebalanced 10-item artisan menu prices (coffee, bakery & botanical nursery) */
 export const MENU_PRICES: Record<MenuItemKind, number> = {
   espresso_cup: 7,
   latte_cup: 10,
+  caramel_latte: 13,
   iced_latte: 11,
   iced_matcha: 12,
   croissant: 8,
   sourdough_loaf: 14,
   avocado_toast: 13,
+  potted_monstera: 18,
+  potted_fern: 16,
 };
 
 const DAILY_SPECIAL_ROTATION: readonly MenuItemKind[] = [
   'croissant',
   'iced_latte',
+  'potted_monstera',
+  'caramel_latte',
   'avocado_toast',
   'iced_matcha',
+  'potted_fern',
   'latte_cup',
   'sourdough_loaf',
   'espresso_cup',
@@ -125,6 +134,9 @@ export const COZY_BONUSES = {
   swiftServiceWindowSec: 34,
   swiftTipCoins: 2,
   warmPastryTipCoins: 2,
+  mistedPlantTipCoins: 2,
+  nurseryUpgradeTipCoins: 4,
+  artisanSyrupTipCoins: 3,
   dailySpecialCoins: 2,
   comboTipCoins: 3,
   comboBonusHearts: 2,
@@ -203,7 +215,15 @@ export const DAY_WAVES: Record<DayPeriod, DayWaveConfig> = {
     spawnIntervalSec: 9.5,
     dogChance: 0.48,
     takeawayChance: 0.2,
-    menuPool: ['espresso_cup', 'iced_latte', 'croissant', 'latte_cup', 'avocado_toast'],
+    menuPool: [
+      'espresso_cup',
+      'caramel_latte',
+      'iced_latte',
+      'croissant',
+      'latte_cup',
+      'avocado_toast',
+      'potted_fern',
+    ],
   },
   midday: {
     period: 'midday',
@@ -211,7 +231,15 @@ export const DAY_WAVES: Record<DayPeriod, DayWaveConfig> = {
     spawnIntervalSec: 10.5,
     dogChance: 0.38,
     takeawayChance: 0.18,
-    menuPool: ['iced_matcha', 'avocado_toast', 'iced_latte', 'sourdough_loaf', 'croissant'],
+    menuPool: [
+      'iced_matcha',
+      'avocado_toast',
+      'caramel_latte',
+      'iced_latte',
+      'sourdough_loaf',
+      'potted_monstera',
+      'croissant',
+    ],
   },
   afternoon: {
     period: 'afternoon',
@@ -219,7 +247,16 @@ export const DAY_WAVES: Record<DayPeriod, DayWaveConfig> = {
     spawnIntervalSec: 9.5,
     dogChance: 0.48,
     takeawayChance: 0.12,
-    menuPool: ['iced_latte', 'iced_matcha', 'croissant', 'avocado_toast', 'latte_cup'],
+    menuPool: [
+      'iced_latte',
+      'iced_matcha',
+      'caramel_latte',
+      'croissant',
+      'potted_monstera',
+      'potted_fern',
+      'avocado_toast',
+      'latte_cup',
+    ],
   },
   sunset: {
     period: 'sunset',
@@ -227,7 +264,15 @@ export const DAY_WAVES: Record<DayPeriod, DayWaveConfig> = {
     spawnIntervalSec: 10.5,
     dogChance: 0.52,
     takeawayChance: 0.14,
-    menuPool: ['latte_cup', 'croissant', 'espresso_cup', 'avocado_toast', 'sourdough_loaf'],
+    menuPool: [
+      'latte_cup',
+      'caramel_latte',
+      'croissant',
+      'potted_fern',
+      'espresso_cup',
+      'avocado_toast',
+      'sourdough_loaf',
+    ],
   },
 };
 
@@ -511,6 +556,17 @@ export const INITIAL_STATIONS: readonly StationBlueprint[] = [
     defaultActive: true,
   },
   {
+    id: 'nursery_stand',
+    kind: 'nursery_stand',
+    label: 'Botanical Nursery',
+    x: 1048,
+    y: 132,
+    w: 92,
+    h: 72,
+    solid: true,
+    defaultActive: false,
+  },
+  {
     id: 'planter',
     kind: 'planter',
     label: 'Herb & Flower Pots',
@@ -589,11 +645,14 @@ export const ITEM_LABELS: Record<ItemKind, string> = {
   supply_basket: 'Pantry Basket',
   espresso_cup: 'Espresso',
   latte_cup: 'Latte',
+  caramel_latte: 'Caramel Latte',
   iced_latte: 'Iced Latte',
   iced_matcha: 'Iced Matcha',
   croissant: 'Croissant',
   sourdough_loaf: 'Sourdough Loaf',
   avocado_toast: 'Avocado Toast',
+  potted_monstera: 'Potted Monstera',
+  potted_fern: 'Potted Fern',
   dirty_tray: 'Dirty Tray',
   empty_cup: 'Empty Cup',
 };
@@ -601,6 +660,7 @@ export const ITEM_LABELS: Record<ItemKind, string> = {
 /** Stations that players can freely move & arrange in Yard Decor Mode */
 export const MOVABLE_STATION_KINDS: ReadonlySet<StationKind> = new Set<StationKind>([
   'picnic_table',
+  'nursery_stand',
   'planter',
   'dog_bowl',
   'open_sign',
@@ -653,6 +713,15 @@ export const UPGRADE_CATALOG: readonly UpgradeDefinition[] = [
     category: 'yard',
   },
   {
+    id: 'artisan_syrups',
+    name: 'House-Made Syrup Bar',
+    icon: '🍮',
+    price: 180,
+    description:
+      'Stocks small-batch organic vanilla & salted caramel syrups (+3 bonus coins & +1♥ per Caramel Latte!).',
+    category: 'equipment',
+  },
+  {
     id: 'faster_grinder',
     name: 'Precision Burr Grinder',
     icon: '⚙️',
@@ -667,6 +736,15 @@ export const UPGRADE_CATALOG: readonly UpgradeDefinition[] = [
     icon: '⛱️',
     price: 220,
     description: 'Adds cozy shaded umbrellas to every picnic table (+1 bonus coin per seated party).',
+    category: 'yard',
+  },
+  {
+    id: 'nursery_expansion',
+    name: 'Boutique Plant Nursery+',
+    icon: '🪴',
+    price: 260,
+    description:
+      'Doubles Nursery shelf capacity (4 → 8) and adds gold-twine boutique wrap (+4 bonus coins per plant sold!).',
     category: 'yard',
   },
   {

@@ -139,6 +139,11 @@ function getStockCapForStation(state: GameState, kind: StationState['kind']): nu
       ? STATION_STOCK_CAPS.coldBarUpgraded
       : STATION_STOCK_CAPS.coldBarBase;
   }
+  if (kind === 'nursery_stand') {
+    return hasUpgrade(state, 'nursery_expansion')
+      ? STATION_STOCK_CAPS.nurseryUpgraded
+      : STATION_STOCK_CAPS.nurseryBase;
+  }
   return 0;
 }
 
@@ -224,12 +229,19 @@ function isMenuItem(kind: ItemKind): kind is MenuItemKind {
   return (
     kind === 'espresso_cup' ||
     kind === 'latte_cup' ||
+    kind === 'caramel_latte' ||
     kind === 'iced_latte' ||
     kind === 'iced_matcha' ||
     kind === 'croissant' ||
     kind === 'sourdough_loaf' ||
-    kind === 'avocado_toast'
+    kind === 'avocado_toast' ||
+    kind === 'potted_monstera' ||
+    kind === 'potted_fern'
   );
+}
+
+function isPlantItem(kind: ItemKind): boolean {
+  return kind === 'potted_monstera' || kind === 'potted_fern';
 }
 
 function isPastryItem(kind: ItemKind): boolean {
@@ -241,15 +253,20 @@ function isPastryItem(kind: ItemKind): boolean {
   );
 }
 
-export function isStationInSweetSpot(station: StationState): boolean {
-  if (!isStationBusy(station) || !station.processingOutput) return false;
-  const eligible =
+function isSweetSpotEligibleStation(station: StationState): boolean {
+  return (
     station.kind === 'espresso' ||
     station.kind === 'cold_bar' ||
     station.kind === 'dough_bench' ||
-    station.kind === 'prep_board';
+    station.kind === 'prep_board' ||
+    station.kind === 'nursery_stand'
+  );
+}
+
+export function isStationInSweetSpot(station: StationState): boolean {
+  if (!isStationBusy(station) || !station.processingOutput) return false;
   return (
-    eligible &&
+    isSweetSpotEligibleStation(station) &&
     station.progress >= SWEET_SPOT.min &&
     station.progress <= SWEET_SPOT.max
   );
@@ -264,6 +281,7 @@ function pullSweetSpotPerfect(
   const output = station.processingOutput;
   const center = getStationCenter(station);
   const isBaked = isPastryItem(output);
+  const isPlant = isPlantItem(output);
   station.progress = 0;
   station.processDuration = 0;
   station.processingOutput = null;
@@ -274,10 +292,13 @@ function pullSweetSpotPerfect(
   station.item = {
     kind: output,
     warm:
-      isBaked ||
-      output === 'espresso_cup' ||
-      output === 'latte_cup' ||
-      output === 'steamed_milk',
+      isPlant
+        ? Boolean(station.isActive)
+        : isBaked ||
+          output === 'espresso_cup' ||
+          output === 'latte_cup' ||
+          output === 'caramel_latte' ||
+          output === 'steamed_milk',
     warmTimer: isBaked ? WARM_PASTRY_DURATION : undefined,
     perfect: true,
   };
@@ -285,7 +306,7 @@ function pullSweetSpotPerfect(
     station.extraSlices = 1; // 2 slices total per loaf!
   }
 
-  emitSound(state, 'combo');
+  emitSound(state, 'sweet_spot', player.id);
   state.statusHint = `★ Artisan Perfect ${ITEM_LABELS[output]} by ${player.name}! (+${SWEET_SPOT.bonusCoins}c when served!)`;
   for (let i = 0; i < 4; i += 1) {
     spawnParticle(
@@ -307,7 +328,9 @@ function isHotDrink(item: HeldItem | null): boolean {
   return Boolean(
     item &&
       item.warm &&
-      (item.kind === 'espresso_cup' || item.kind === 'latte_cup'),
+      (item.kind === 'espresso_cup' ||
+        item.kind === 'latte_cup' ||
+        item.kind === 'caramel_latte'),
   );
 }
 
@@ -946,6 +969,23 @@ function serveCounterCustomer(
     bonusTags.push(`Warm Oven +${COZY_BONUSES.warmPastryTipCoins}`);
   }
 
+  if (deliveredItem.warm && isPlantItem(itemKind)) {
+    tip += COZY_BONUSES.mistedPlantTipCoins;
+    heartsEarned += 1;
+    bonusTags.push(`Lush Misted +${COZY_BONUSES.mistedPlantTipCoins}`);
+  }
+
+  if (isPlantItem(itemKind) && hasUpgrade(state, 'nursery_expansion')) {
+    tip += COZY_BONUSES.nurseryUpgradeTipCoins;
+    bonusTags.push(`Gold Ribbon +${COZY_BONUSES.nurseryUpgradeTipCoins}`);
+  }
+
+  if (itemKind === 'caramel_latte' && hasUpgrade(state, 'artisan_syrups')) {
+    tip += COZY_BONUSES.artisanSyrupTipCoins;
+    heartsEarned += 1;
+    bonusTags.push(`Artisan Syrup +${COZY_BONUSES.artisanSyrupTipCoins}`);
+  }
+
   if (deliveredItem.perfect) {
     tip += SWEET_SPOT.bonusCoins;
     heartsEarned += SWEET_SPOT.bonusHearts;
@@ -1218,19 +1258,20 @@ function handlePickupOrDrop(
     }
   }
 
-  // Pantry Basket refills are always allowed immediately on Grinder / Espresso Bar / Dough Bench / Cold Bar (even while busy!)
+  // Pantry Basket refills are always allowed immediately on Grinder / Espresso Bar / Dough Bench / Cold Bar / Nursery Stand (even while busy!)
   if (
     player.heldItem?.kind === 'supply_basket' &&
     station.maxStock > 0 &&
     (station.kind === 'grinder' ||
       station.kind === 'espresso' ||
       station.kind === 'dough_bench' ||
-      station.kind === 'cold_bar')
+      station.kind === 'cold_bar' ||
+      station.kind === 'nursery_stand')
   ) {
     station.stock = station.maxStock;
     player.heldItem = null;
     station.actionPulse = 1;
-    emitSound(state, 'chime');
+    emitSound(state, 'chime', player.id);
     const stockName =
       station.kind === 'grinder'
         ? 'Coffee Beans'
@@ -1238,7 +1279,9 @@ function handlePickupOrDrop(
           ? 'fresh Milk'
           : station.kind === 'cold_bar'
             ? 'Ice & Matcha'
-            : 'Flour & Butter';
+            : station.kind === 'nursery_stand'
+              ? 'Nursery Plants'
+              : 'Flour & Butter';
     state.statusHint = `${player.name} refilled ${stockName} (${station.stock}/${station.maxStock})!`;
     spawnParticle(state, 'sparkle', center.x, center.y - 14, 0, -22, 0.8, 7, PALETTE.gold);
     return;
@@ -1274,12 +1317,57 @@ function handlePickupOrDrop(
         player.heldItem = { kind: 'supply_basket' };
         station.actionPulse = 0.8;
         emitSound(state, 'pickup');
-        state.statusHint = `${player.name} grabbed a Pantry Basket — refill Grinder, Espresso Bar, Cold Bar, or Dough Bench!`;
+        state.statusHint = `${player.name} grabbed a Pantry Basket — refill Grinder, Espresso, Cold Bar, Dough Bench, or Nursery!`;
       } else if (player.heldItem.kind === 'supply_basket') {
         player.heldItem = null;
         station.actionPulse = 0.6;
         emitSound(state, 'drop');
         state.statusHint = `${player.name} returned the Pantry Basket`;
+      }
+      return;
+    }
+
+    case 'nursery_stand': {
+      if (!player.heldItem && station.item) {
+        player.heldItem = station.item;
+        station.item = null;
+        station.actionPulse = 0.75;
+        emitSound(state, 'pickup', player.id);
+        state.statusHint = `${player.name} picked up a wrapped ${ITEM_LABELS[player.heldItem.kind]}`;
+        return;
+      }
+      if (!player.heldItem && !station.item) {
+        if (station.maxStock > 0 && station.stock <= 0) {
+          state.statusHint = 'Nursery shelf is sold out! Grab a Pantry Basket at the Pantry Crate to restock plants.';
+          return;
+        }
+        const firstMist = !station.isActive;
+        station.isActive = true;
+        station.actionPulse = 1;
+        if (firstMist) {
+          state.cozyHearts += 1;
+          state.dailyHearts += 1;
+        }
+        emitSound(state, 'mist_spray', player.id);
+        state.statusHint = firstMist
+          ? `${player.name} misted the Nursery plants! Wrapped plants earn Lush +${COZY_BONUSES.mistedPlantTipCoins}c & +♥!`
+          : `${player.name} gently misted the Nursery leaves — use Action 1/2 to wrap a plant!`;
+        for (let i = 0; i < 4; i += 1) {
+          spawnParticle(
+            state,
+            'droplet',
+            center.x + (i - 1.5) * 12,
+            center.y - 12,
+            (i - 1.5) * 10,
+            -32,
+            0.8,
+            5,
+            PALETTE.water,
+          );
+        }
+        if (firstMist) {
+          spawnParticle(state, 'heart', center.x, center.y - 20, 0, -28, 1.3, 10, PALETTE.heart);
+        }
       }
       return;
     }
@@ -1697,19 +1785,20 @@ function handlePrimaryAction(
         ? 'brew'
         : 'pickup';
 
-  // Pantry Basket refills are always allowed immediately on Grinder / Espresso Bar / Dough Bench / Cold Bar (even while busy!)
+  // Pantry Basket refills are always allowed immediately on Grinder / Espresso Bar / Dough Bench / Cold Bar / Nursery Stand (even while busy!)
   if (
     player.heldItem?.kind === 'supply_basket' &&
     station.maxStock > 0 &&
     (station.kind === 'grinder' ||
       station.kind === 'espresso' ||
       station.kind === 'dough_bench' ||
-      station.kind === 'cold_bar')
+      station.kind === 'cold_bar' ||
+      station.kind === 'nursery_stand')
   ) {
     station.stock = station.maxStock;
     player.heldItem = null;
     station.actionPulse = 1;
-    emitSound(state, 'chime');
+    emitSound(state, 'chime', player.id);
     const stockName =
       station.kind === 'grinder'
         ? 'Coffee Beans'
@@ -1717,7 +1806,9 @@ function handlePrimaryAction(
           ? 'fresh Milk'
           : station.kind === 'cold_bar'
             ? 'Ice & Matcha'
-            : 'Flour & Butter';
+            : station.kind === 'nursery_stand'
+              ? 'Nursery Plants'
+              : 'Flour & Butter';
     state.statusHint = `${player.name} refilled ${stockName} (${station.stock}/${station.maxStock})!`;
     spawnParticle(state, 'sparkle', center.x, center.y - 14, 0, -22, 0.8, 7, PALETTE.gold);
     return;
@@ -1862,6 +1953,21 @@ function handlePrimaryAction(
       break;
     }
 
+    case 'nursery_stand': {
+      // Action 1 (Q / / / X) wraps a Potted Monstera in kraft paper & twine!
+      if (!station.item) {
+        if (station.maxStock > 0 && station.stock <= 0) {
+          state.statusHint = 'Nursery shelf is sold out! Grab a Pantry Basket at the Pantry Crate to restock.';
+          break;
+        }
+        if (station.maxStock > 0) station.stock -= 1;
+        startStationProcess(station, PROCESS_TIMES.wrapPlant, 'potted_monstera');
+        emitSound(state, 'plant_wrap', player.id);
+        state.statusHint = `${player.name} is wrapping a Potted Monstera in kraft paper (${PROCESS_TIMES.wrapPlant}s)...`;
+      }
+      break;
+    }
+
     case 'planter': {
       const firstWater = !station.isActive;
       station.isActive = true;
@@ -1974,6 +2080,32 @@ function handleSecondaryAction(
     }
 
     case 'espresso': {
+      // Caramel Syrup Pump if holding or resting a finished Latte on the Espresso Bar!
+      if (player.heldItem?.kind === 'latte_cup') {
+        player.heldItem = {
+          kind: 'caramel_latte',
+          warm: true,
+          perfect: Boolean(player.heldItem.perfect),
+        };
+        station.actionPulse = 1;
+        emitSound(state, 'syrup_pump', player.id);
+        state.statusHint = `${player.name} pumped golden Caramel Syrup into a Caramel Latte!`;
+        spawnParticle(state, 'sparkle', center.x, center.y - 16, 0, -24, 0.85, 8, PALETTE.gold);
+        return;
+      }
+      if (station.item?.kind === 'latte_cup' && !isStationBusy(station)) {
+        station.item = {
+          kind: 'caramel_latte',
+          warm: true,
+          perfect: Boolean(station.item.perfect),
+        };
+        station.actionPulse = 1;
+        emitSound(state, 'syrup_pump', player.id);
+        state.statusHint = `${player.name} drizzled Caramel Syrup onto the Latte!`;
+        spawnParticle(state, 'sparkle', center.x, center.y - 16, 0, -24, 0.85, 8, PALETTE.gold);
+        return;
+      }
+
       // Built-in Chrome Steam Wand (F / . / Y)!
       // Case A: Steamed milk already ready & player holds espresso_cup -> instant Latte!
       if (player.heldItem?.kind === 'espresso_cup' && station.steamReady) {
@@ -2087,6 +2219,47 @@ function handleSecondaryAction(
       break;
     }
 
+    case 'counter': {
+      // Pump house-made Caramel Syrup from the counter glass bottles into a Latte!
+      if (player.heldItem?.kind === 'latte_cup') {
+        player.heldItem = {
+          kind: 'caramel_latte',
+          warm: true,
+          perfect: Boolean(player.heldItem.perfect),
+        };
+        station.actionPulse = 1;
+        emitSound(state, 'syrup_pump', player.id);
+        state.statusHint = `${player.name} pumped golden Caramel Syrup into a Caramel Latte!`;
+        spawnParticle(state, 'sparkle', center.x, center.y - 16, 0, -24, 0.85, 8, PALETTE.gold);
+      } else if (station.item?.kind === 'latte_cup') {
+        station.item = {
+          kind: 'caramel_latte',
+          warm: true,
+          perfect: Boolean(station.item.perfect),
+        };
+        station.actionPulse = 1;
+        emitSound(state, 'syrup_pump', player.id);
+        state.statusHint = `${player.name} drizzled Caramel Syrup onto the Latte!`;
+        spawnParticle(state, 'sparkle', center.x, center.y - 16, 0, -24, 0.85, 8, PALETTE.gold);
+      }
+      break;
+    }
+
+    case 'nursery_stand': {
+      // Action 2 (F / . / Y) wraps a Potted Boston Fern in kraft paper & twine!
+      if (!isStationBusy(station) && !station.item) {
+        if (station.maxStock > 0 && station.stock <= 0) {
+          state.statusHint = 'Nursery shelf is sold out! Grab a Pantry Basket at the Pantry Crate to restock.';
+          break;
+        }
+        if (station.maxStock > 0) station.stock -= 1;
+        startStationProcess(station, PROCESS_TIMES.wrapPlant, 'potted_fern');
+        emitSound(state, 'plant_wrap', player.id);
+        state.statusHint = `${player.name} is wrapping a Potted Boston Fern in kraft paper (${PROCESS_TIMES.wrapPlant}s)...`;
+      }
+      break;
+    }
+
     case 'open_sign': {
       endDayNow(state);
       break;
@@ -2181,9 +2354,44 @@ export function getPlayerPrompt(
     case 'supply_crate': {
       if (!held) {
         actions.push({ slot: 'pickup', label: 'Take Pantry Basket', tone: 'primary' });
-        subtitle = 'Refills Beans, Milk, Ice & Flour';
+        subtitle = 'Refills Coffee, Milk, Ice, Flour & Nursery';
       } else if (held.kind === 'supply_basket') {
         actions.push({ slot: 'pickup', label: 'Return Basket' });
+      }
+      break;
+    }
+
+    case 'nursery_stand': {
+      if (held?.kind === 'supply_basket') {
+        actions.push({ slot: 'pickup', label: 'Restock Nursery Plants', tone: 'cozy' });
+        if (snapped.maxStock > 0) {
+          subtitle = `Plants: ${snapped.stock}/${snapped.maxStock}`;
+        }
+        break;
+      }
+      if (!isStationBusy(snapped)) {
+        if (!held && snapped.item) {
+          actions.push({
+            slot: 'pickup',
+            label: `Take ${snapped.item.warm ? 'Lush ' : ''}${ITEM_LABELS[snapped.item.kind]}`,
+            tone: 'primary',
+          });
+        } else if (!snapped.item) {
+          if (snapped.maxStock > 0 && snapped.stock <= 0) {
+            subtitle = 'Sold out — bring Pantry Basket';
+          } else {
+            if (!held && !snapped.isActive) {
+              actions.push({ slot: 'pickup', label: '💧 Mist Plants (+♥ & Lush)', tone: 'cozy' });
+            }
+            actions.push({ slot: 'action1', label: '🪴 Wrap Monstera', tone: 'primary' });
+            actions.push({ slot: 'action2', label: '🌿 Wrap Boston Fern', tone: 'cozy' });
+            if (snapped.maxStock > 0) {
+              subtitle = snapped.isActive
+                ? `Lush Misted · Plants: ${snapped.stock}/${snapped.maxStock}`
+                : `Plants: ${snapped.stock}/${snapped.maxStock}`;
+            }
+          }
+        }
       }
       break;
     }
@@ -2243,8 +2451,14 @@ export function getPlayerPrompt(
             } else {
               actions.push({ slot: 'action2', label: 'Steam → Latte', tone: 'cozy' });
             }
+          } else if (snapped.item.kind === 'latte_cup') {
+            actions.push({ slot: 'action2', label: '🍮 Pump Caramel Syrup', tone: 'cozy' });
           }
         }
+      }
+
+      if (held?.kind === 'latte_cup' && !actions.some((a) => a.slot === 'action2')) {
+        actions.push({ slot: 'action2', label: '🍮 Pump Caramel Syrup', tone: 'cozy' });
       }
 
       // Independent side steam wand prompt
@@ -2351,6 +2565,8 @@ export function getPlayerPrompt(
     }
 
     case 'counter': {
+      const canPumpCaramel =
+        held?.kind === 'latte_cup' || (!held && snapped.item?.kind === 'latte_cup');
       if (held && isMenuItem(held.kind)) {
         const match = findMatchingCounterCustomer(state, held.kind);
         if (match) {
@@ -2359,6 +2575,9 @@ export function getPlayerPrompt(
             label: `Serve ${match.name}!`,
             tone: 'serve',
           });
+          if (canPumpCaramel) {
+            actions.push({ slot: 'action2', label: '🍮 Pump Caramel Syrup', tone: 'cozy' });
+          }
           break;
         }
       }
@@ -2375,6 +2594,9 @@ export function getPlayerPrompt(
         actions.push({ slot: 'pickup', label: `Place ${ITEM_LABELS[held.kind]}` });
       } else if (held && snapped.item) {
         actions.push({ slot: 'pickup', label: 'Swap Items' });
+      }
+      if (canPumpCaramel) {
+        actions.push({ slot: 'action2', label: '🍮 Pump Caramel Syrup', tone: 'cozy' });
       }
       break;
     }
@@ -2518,6 +2740,9 @@ export function getPlayerPrompt(
     return null;
   }
 
+  const busy = isStationBusy(snapped);
+  const showSweetSpot = busy && Boolean(snapped.processingOutput) && isSweetSpotEligibleStation(snapped);
+
   return {
     playerId: player.id,
     inputMode: player.inputMode,
@@ -2525,6 +2750,14 @@ export function getPlayerPrompt(
     dogId: null,
     title: snapped.label,
     subtitle,
+    progress: busy ? snapped.progress : undefined,
+    sweetSpot: showSweetSpot
+      ? {
+          min: SWEET_SPOT.min,
+          max: SWEET_SPOT.max,
+          active: isStationInSweetSpot(snapped),
+        }
+      : undefined,
     worldX: center.x,
     worldY: center.y,
     actions,
@@ -2542,10 +2775,16 @@ const PLAYER_PAN_SOUNDS = new Set<SoundEventKind>([
   'froth',
   'dough_pat',
   'serve',
+  'combo',
+  'chime',
   'compost',
   'snap_tick',
   'sign_flip',
   'dog_bark',
+  'syrup_pump',
+  'plant_wrap',
+  'mist_spray',
+  'sweet_spot',
 ]);
 
 function classifyRelativeDirection(
@@ -2632,14 +2871,21 @@ export function getBehindBackAlerts(
         });
       }
     } else if (
-      (station.kind === 'cold_bar' || station.kind === 'prep_board') &&
+      (station.kind === 'cold_bar' ||
+        station.kind === 'prep_board' ||
+        station.kind === 'nursery_stand') &&
       station.item
     ) {
       const dir = classifyRelativeDirection(player, cx, cy);
       if (dir) {
         candidates.push({
           id: `ready-${station.id}`,
-          icon: station.kind === 'cold_bar' ? '🧊' : '🥑',
+          icon:
+            station.kind === 'cold_bar'
+              ? '🧊'
+              : station.kind === 'nursery_stand'
+                ? '🪴'
+                : '🥑',
           label: `${ITEM_LABELS[station.item.kind]} Ready`,
           direction: dir,
           priority: 5,
@@ -2746,7 +2992,11 @@ export function startNextDay(state: GameState): void {
     station.isWashing = false;
     station.extraSlices = 0;
     station.item = null;
-    if (station.kind === 'planter' || station.kind === 'dog_bowl') {
+    if (
+      station.kind === 'planter' ||
+      station.kind === 'dog_bowl' ||
+      station.kind === 'nursery_stand'
+    ) {
       station.isActive = false;
     }
     if (station.kind === 'open_sign') {
@@ -2821,13 +3071,16 @@ function stepStationProcesses(state: GameState, dt: number): void {
         spawnParticle(state, 'sparkle', center.x, center.y - 14, 0, -22, 0.7, 7, PALETTE.water);
       } else if (output) {
         const isBaked = isPastryItem(output);
+        const isPlant = isPlantItem(output);
         station.item = {
           kind: output,
-          warm:
-            isBaked ||
-            output === 'espresso_cup' ||
-            output === 'latte_cup' ||
-            output === 'steamed_milk',
+          warm: isPlant
+            ? Boolean(station.isActive)
+            : isBaked ||
+              output === 'espresso_cup' ||
+              output === 'latte_cup' ||
+              output === 'caramel_latte' ||
+              output === 'steamed_milk',
           warmTimer: isBaked ? WARM_PASTRY_DURATION : undefined,
           perfect: wasPerfect || undefined,
         };
@@ -2991,9 +3244,11 @@ export function spawnCustomer(
           ? false
           : orderItems.length >= 2
             ? false
-            : primaryOrder === 'sourdough_loaf'
-              ? ((id * 29) % 100) < 45
-              : ((id * 37) % 100) / 100 < wave.takeawayChance;
+            : isPlantItem(primaryOrder)
+              ? ((id * 31) % 100) < 75
+              : primaryOrder === 'sourdough_loaf'
+                ? ((id * 29) % 100) < 45
+                : ((id * 37) % 100) / 100 < wave.takeawayChance;
 
   const hasDog =
     forcedHasDog !== undefined
@@ -3903,7 +4158,8 @@ export function buyUpgrade(state: GameState, upgradeId: UpgradeId): boolean {
   if (
     upgradeId === 'faster_grinder' ||
     upgradeId === 'bigger_oven' ||
-    upgradeId === 'extra_trays'
+    upgradeId === 'extra_trays' ||
+    upgradeId === 'nursery_expansion'
   ) {
     syncStationStockCapacities(state, false);
   }
@@ -4035,6 +4291,8 @@ export function createInitialState(
       overrides?.cameraMode ?? saved?.settings.cameraMode ?? 'first_person',
     splitLayout:
       overrides?.splitLayout ?? saved?.settings.splitLayout ?? 'vertical',
+    hapticsEnabled:
+      overrides?.hapticsEnabled ?? saved?.settings.hapticsEnabled ?? true,
   };
 
   const startMinutes =
@@ -4280,6 +4538,10 @@ export function setCameraMode(state: GameState, mode: CameraMode): void {
 
 export function setSplitLayout(state: GameState, layout: SplitLayout): void {
   state.settings.splitLayout = layout;
+}
+
+export function setHapticsEnabled(state: GameState, enabled: boolean): void {
+  state.settings.hapticsEnabled = enabled;
 }
 
 const FP_LOOK_YAW_SPEED = 2.55; // rad/sec for Right Stick / keyboard turn

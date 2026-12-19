@@ -146,13 +146,42 @@ export function SplitScreenHud({
             {/* Bottom-Centered Contextual Prompt inside this Player's Viewport */}
             <div className="split-bottom-zone">
               {prompt && (
-                <div className={`fp-prompt-card p${id}`}>
+                <div
+                  className={`fp-prompt-card p${id}${prompt.sweetSpot?.active ? ' sweet-active' : ''}`}
+                >
                   <div className="fp-prompt-head">
                     <span className="prompt-title">{prompt.title}</span>
                     {prompt.subtitle && (
                       <span className="fp-prompt-sub">{prompt.subtitle}</span>
                     )}
                   </div>
+                  {prompt.progress !== undefined && (
+                    <div
+                      className={`sweet-meter-track${prompt.sweetSpot?.active ? ' active' : ''}`}
+                      role="progressbar"
+                      aria-valuenow={Math.round(prompt.progress * 100)}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                    >
+                      {prompt.sweetSpot && (
+                        <div
+                          className="sweet-meter-zone"
+                          style={{
+                            left: `${Math.round(prompt.sweetSpot.min * 100)}%`,
+                            width: `${Math.round((prompt.sweetSpot.max - prompt.sweetSpot.min) * 100)}%`,
+                          }}
+                        />
+                      )}
+                      <div
+                        className="sweet-meter-fill"
+                        style={{ width: `${Math.min(100, Math.round(prompt.progress * 100))}%` }}
+                      />
+                      <div
+                        className="sweet-meter-needle"
+                        style={{ left: `${Math.min(100, Math.round(prompt.progress * 100))}%` }}
+                      />
+                    </div>
+                  )}
                   {prompt.actions.length > 0 && (
                     <div className="fp-prompt-actions">
                       {prompt.actions.map((act) => (

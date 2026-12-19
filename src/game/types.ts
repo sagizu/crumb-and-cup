@@ -41,16 +41,20 @@ export type StationKind =
   | 'supply_crate'
   | 'cold_bar'
   | 'prep_board'
+  | 'nursery_stand'
   | 'open_sign';
 
 export type MenuItemKind =
   | 'espresso_cup'
   | 'latte_cup'
+  | 'caramel_latte'
   | 'iced_latte'
   | 'iced_matcha'
   | 'croissant'
   | 'sourdough_loaf'
-  | 'avocado_toast';
+  | 'avocado_toast'
+  | 'potted_monstera'
+  | 'potted_fern';
 
 export type ItemKind =
   | 'ground_coffee'
@@ -317,6 +321,14 @@ export interface PlayerStationPrompt {
   dogId: number | null;
   title: string;
   subtitle?: string;
+  /** Active station progress (0..1) when crafting/baking/wrapping */
+  progress?: number;
+  /** Optional Barista/Chef Sweet Spot timing window rendered live inside the prompt card */
+  sweetSpot?: {
+    min: number;
+    max: number;
+    active: boolean;
+  };
   worldX: number;
   worldY: number;
   actions: PromptAction[];
@@ -371,7 +383,9 @@ export type UpgradeId =
   | 'umbrella_canopy'
   | 'lush_planters'
   | 'deluxe_dog_station'
-  | 'busboy_helper';
+  | 'busboy_helper'
+  | 'nursery_expansion'
+  | 'artisan_syrups';
 
 export type YardPropKind =
   | 'olive_pot'
@@ -425,7 +439,11 @@ export type SoundEventKind =
   | 'day_end'
   | 'purchase'
   | 'place_decor'
-  | 'celebration';
+  | 'celebration'
+  | 'syrup_pump'
+  | 'plant_wrap'
+  | 'mist_spray'
+  | 'sweet_spot';
 
 export interface SoundEvent {
   kind: SoundEventKind;
@@ -439,6 +457,7 @@ export interface GameSettings {
   difficulty: GameDifficulty;
   cameraMode: CameraMode;
   splitLayout: SplitLayout;
+  hapticsEnabled: boolean;
 }
 
 export interface InitialStateOptions extends Partial<GameSettings> {

@@ -41,7 +41,7 @@ export function StationPrompts({ p1Prompt, p2Prompt }: StationPromptsProps) {
       {active.map((prompt) => (
         <div
           key={`p${prompt.playerId}`}
-          className={`station-prompt-dock p${prompt.playerId}`}
+          className={`station-prompt-dock p${prompt.playerId}${prompt.sweetSpot?.active ? ' sweet-active' : ''}`}
         >
           <div className="prompt-header">
             <span className={`prompt-player-pill p${prompt.playerId}`}>
@@ -52,6 +52,34 @@ export function StationPrompts({ p1Prompt, p2Prompt }: StationPromptsProps) {
 
           {prompt.subtitle && (
             <div className="prompt-subtitle">{prompt.subtitle}</div>
+          )}
+
+          {prompt.progress !== undefined && (
+            <div
+              className={`sweet-meter-track${prompt.sweetSpot?.active ? ' active' : ''}`}
+              role="progressbar"
+              aria-valuenow={Math.round(prompt.progress * 100)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
+              {prompt.sweetSpot && (
+                <div
+                  className="sweet-meter-zone"
+                  style={{
+                    left: `${Math.round(prompt.sweetSpot.min * 100)}%`,
+                    width: `${Math.round((prompt.sweetSpot.max - prompt.sweetSpot.min) * 100)}%`,
+                  }}
+                />
+              )}
+              <div
+                className="sweet-meter-fill"
+                style={{ width: `${Math.min(100, Math.round(prompt.progress * 100))}%` }}
+              />
+              <div
+                className="sweet-meter-needle"
+                style={{ left: `${Math.min(100, Math.round(prompt.progress * 100))}%` }}
+              />
+            </div>
           )}
 
           {prompt.actions.length > 0 && (

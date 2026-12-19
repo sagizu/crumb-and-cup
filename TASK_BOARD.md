@@ -218,3 +218,17 @@
 | S14-4 | `code-reviewer` | Audit all new geometries, instanced meshes, alpha-tested leaf textures, GPU disposal, and 60 FPS hot-loop safety | Clean `PASS` sign-off | DONE |
 | S14-5 | `playtester` | Live browser close-up verification of Grinder Beans, Sourdough Loaf/Display Case, Dough Bench/Sink, Picnic Tables/Yard, and Isometric Overview (0 console/WebGL errors) | Verified close-up + overview screenshots | DONE |
 | S14-6 | `qa-engineer` | Run `typecheck`, `test`, `build`, push to GitHub, and confirm CI green | All tests, screenshots, and CI green | DONE |
+
+---
+
+## Sprint 15 — Botanical Nursery Stand, Barista Craft Mastery & Dual-Controller Haptics (Milestone 15)
+**Goal:** Take Crumb & Cup's co-op gameplay to the next level from Day 1: an interactive **Botanical Plant Nursery Stand (`nursery_stand`)** right beside the cart where players mist plants for a Lush bonus, wrap kraft-paper **Potted Monstera** & **Potted Boston Fern** (with Sweet-Spot timing!) and serve coffee+plant combo guests; **active Barista Caramel Syrup infusion** (`caramel_latte` using the glass syrup bottles!); a **live golden Sweet-Spot Timing Meter** directly inside POV & Isometric station prompts; **per-player Dual-Controller Haptic Rumble** (`Gamepad.vibrationActuator`) + stereo SFX; **2 new Shop upgrades** (`nursery_expansion`, `artisan_syrups`); and **compact responsive POV top HUD**!
+
+| ID | Agent | Task | Definition of Done | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| S15-1 | `project-manager` | Define Sprint 15 Nursery, Barista Craft & Haptics scope in `TASK_BOARD.md` | Sprint 15 tracked cleanly | DONE |
+| S15-2 | `game-designer` & `game-developer` | Add `nursery_stand`, `potted_monstera`, `potted_fern`, `caramel_latte`, `nursery_expansion`, `artisan_syrups`, `hapticsEnabled`, live `sweetSpot` prompt data, per-player sound `playerId`, and full Vitest coverage in `types.ts`, `config.ts`, `save.ts`, `engine.ts`, `engine.test.ts` | Pure simulation & unit tests verify full Nursery, Caramel Latte, Sweet-Spot & Upgrade loops with zero soft-locks | DONE |
+| S15-3 | `audio-juice-designer` & `game-developer` | Add per-player Gamepad Haptics (`triggerHaptic`) in `input.ts` and cozy procedural SFX (`syrup_pump`, `plant_wrap`, `mist_spray`, `sweet_spot`) in `audio.ts` | Distinct tactile feedback & stereo panning for P1 and P2 | DONE |
+| S15-4 | `ui-ux-artist` | Sculpt kraft-wrapped 3D `potted_monstera`, `potted_fern`, and drizzled `caramel_latte` (`textures.ts`, `itemMeshes.ts`), build interactive 3D `nursery_stand` & counter syrup pumps (`renderer.ts`), add live golden Sweet-Spot bar & Haptics toggle + compact POV top bar (`SplitScreenHud.tsx`, `StationPrompts.tsx`, `OrderTicketRail.tsx`, `CustomerOrderBubbles.tsx`, `App.tsx`, `App.css`) | Nursery, Caramel Latte & Sweet-Spot meter look lush, readable and crisp in both POV and Isometric at 60 FPS | DONE |
+| S15-5 | `code-reviewer` | Audit `engine.ts` purity, `itemMeshes.ts`/`renderer.ts` GPU disposal, `input.ts` safe haptics, and 60 FPS hot-loop hygiene | Clean `PASS` sign-off | DONE |
+| S15-6 | `playtester` & `qa-engineer` | Live browser playtest in BOTH POV & Isometric (`0` errors, verified screenshots), run `typecheck`, `test`, `build`, push to GitHub, and confirm CI green | All tests, screenshots, and CI green | DONE |

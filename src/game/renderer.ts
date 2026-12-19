@@ -114,6 +114,9 @@ interface StationRig {
   umbrellaGroup?: THREE.Group;
   extraBotanicalGroup?: THREE.Group;
   dogStationGroup?: THREE.Group;
+  nurseryStockMeshes?: THREE.Group[];
+  nurseryRibbonMesh?: THREE.Mesh;
+  nurseryMistGlow?: THREE.Mesh;
   signBoardMat?: THREE.MeshStandardMaterial;
   lastActiveState?: boolean;
   ownedGeometries: THREE.BufferGeometry[];
@@ -437,11 +440,14 @@ export class CrumbAndCupRenderer {
     this.orderBubbleTextures = {
       espresso_cup: this.trackTex(createOrderBubbleTexture('espresso_cup')),
       latte_cup: this.trackTex(createOrderBubbleTexture('latte_cup')),
+      caramel_latte: this.trackTex(createOrderBubbleTexture('caramel_latte')),
       iced_latte: this.trackTex(createOrderBubbleTexture('iced_latte')),
       iced_matcha: this.trackTex(createOrderBubbleTexture('iced_matcha')),
       croissant: this.trackTex(createOrderBubbleTexture('croissant')),
       sourdough_loaf: this.trackTex(createOrderBubbleTexture('sourdough_loaf')),
       avocado_toast: this.trackTex(createOrderBubbleTexture('avocado_toast')),
+      potted_monstera: this.trackTex(createOrderBubbleTexture('potted_monstera')),
+      potted_fern: this.trackTex(createOrderBubbleTexture('potted_fern')),
       happy: this.trackTex(createOrderBubbleTexture('happy')),
     };
 
@@ -1088,16 +1094,11 @@ export class CrumbAndCupRenderer {
       cartGroup.add(face);
     }
 
-    // 2 Leafy Corner 3-Tier Dark-Iron & Oak Botanical Plant Racks flanking the café patio (clear of supply_crate!)
+    // Leafy Corner 3-Tier Dark-Iron & Oak Botanical Plant Rack on the left patio (right patio now hosts the live interactive Nursery Stand!)
     const leftRack = this.botanicalFactory.createTieredPlantRack();
     leftRack.position.set(cx - cw * 0.5 - 3.3, 0, cz - 1.5);
     leftRack.rotation.y = 0.32;
     cartGroup.add(leftRack);
-
-    const rightRack = this.botanicalFactory.createTieredPlantRack();
-    rightRack.position.set(cx + cw * 0.5 + 1.45, 0, cz - 1.45);
-    rightRack.rotation.y = -0.26;
-    cartGroup.add(rightRack);
 
     // Back oak barista shelf with brass support brackets, ceramic canisters & glass syrup bottles!
     const backShelf = new THREE.Mesh(
@@ -1392,7 +1393,7 @@ export class CrumbAndCupRenderer {
       'terracotta' | 'cream' | 'sage' | 'ochre' | 'charcoal',
     ][] = [
       [-11.8, -1.6, 1.42, 'monstera', 'terracotta'],
-      [11.4, -5.0, 1.45, 'fern', 'sage'],
+      [13.1, -4.6, 1.38, 'fern', 'sage'],
       [-12.6, 1.8, 1.38, 'snake_plant', 'cream'],
       [-12.6, 4.8, 1.32, 'pothos', 'ochre'],
       [12.6, 4.8, 1.35, 'monstera', 'terracotta'],
@@ -1641,6 +1642,7 @@ export class CrumbAndCupRenderer {
       'dough_bench',
       'prep_board',
       'stone_oven',
+      'nursery_stand',
       'sink',
     ]);
 
@@ -1693,6 +1695,9 @@ export class CrumbAndCupRenderer {
     let umbrellaGroup: THREE.Group | undefined;
     let extraBotanicalGroup: THREE.Group | undefined;
     let dogStationGroup: THREE.Group | undefined;
+    let nurseryStockMeshes: THREE.Group[] | undefined;
+    let nurseryRibbonMesh: THREE.Mesh | undefined;
+    let nurseryMistGlow: THREE.Mesh | undefined;
     let signBoardMat: THREE.MeshStandardMaterial | undefined;
     let progressSprite: THREE.Sprite | undefined;
     let progressRing: ProgressRingTexture | undefined;
@@ -2985,8 +2990,49 @@ export class CrumbAndCupRenderer {
         }
 
         case 'counter': {
-          // Boutique Fluted-Oak & Beveled Honed Carrara Marble Serving Counter with corner napkin & straw caddy!
+          // Boutique Fluted-Oak & Beveled Honed Carrara Marble Serving Counter with syrup pump bar & napkin caddy!
           addCabinet(1.0, marbleMat);
+
+          // Left-corner artisan glass syrup pump bottles (Salted Caramel & Vanilla) for live Caramel Latte infusion!
+          const syrupPts = [
+            new THREE.Vector2(0.0, 0.0),
+            new THREE.Vector2(0.068, 0.0),
+            new THREE.Vector2(0.072, 0.19),
+            new THREE.Vector2(0.036, 0.26),
+            new THREE.Vector2(0.032, 0.32),
+          ];
+          const counterSyrupGeom = ownGeom(new THREE.LatheGeometry(syrupPts, 14));
+          const counterPumpStemGeom = ownGeom(new THREE.CylinderGeometry(0.009, 0.009, 0.08, 8));
+          const counterPumpSpoutGeom = ownGeom(new THREE.CylinderGeometry(0.007, 0.007, 0.075, 8));
+          const syrupLeftX = -sw * 0.42;
+          const syrupZ = -sd * 0.24;
+          for (const [offsetX, hex] of [
+            [0, '#C56B1E'],
+            [0.2, '#DFAC54'],
+          ] as const) {
+            const bottleMat = ownMat(
+              new THREE.MeshPhysicalMaterial({
+                color: hex,
+                roughness: 0.14,
+                transparent: true,
+                opacity: 0.88,
+                clearcoat: 0.88,
+              }),
+            );
+            const bottle = new THREE.Mesh(counterSyrupGeom, bottleMat);
+            bottle.position.set(syrupLeftX + offsetX, 1.07, syrupZ);
+            bottle.castShadow = true;
+            root.add(bottle);
+
+            const stem = new THREE.Mesh(counterPumpStemGeom, brassMat);
+            stem.position.set(syrupLeftX + offsetX, 1.42, syrupZ);
+            root.add(stem);
+
+            const spout = new THREE.Mesh(counterPumpSpoutGeom, brassMat);
+            spout.rotation.x = Math.PI * 0.45;
+            spout.position.set(syrupLeftX + offsetX, 1.45, syrupZ + 0.035);
+            root.add(spout);
+          }
 
           // Corner wooden napkin caddy + cream linen napkins (far right corner so center serving zone stays wide open!)
           const caddyX = sw * 0.38;
@@ -3551,6 +3597,158 @@ export class CrumbAndCupRenderer {
           root.add(dogStationGroup);
           break;
         }
+
+        case 'nursery_stand': {
+          // Leafy Corner Boutique 3-Tier Iron & Oak Botanical Nursery Stall with Kraft Wrap Roll, Mist Bottle & Live Stock!
+          root.add(this.botanicalFactory.createContactShadow(sw * 0.58, sd * 0.56));
+
+          // 4 slim dark-iron upright posts tailored to the pitched canopy slope (back 2.50m, front 2.24m — zero gap, zero poke-through!)
+          const backPostGeom = ownGeom(new THREE.BoxGeometry(0.075, 2.5, 0.075));
+          const frontPostGeom = ownGeom(new THREE.BoxGeometry(0.075, 2.24, 0.075));
+          for (const px of [-sw * 0.44, sw * 0.44]) {
+            const backPost = new THREE.Mesh(backPostGeom, castIronMat);
+            backPost.position.set(px, 1.25, -sd * 0.4);
+            backPost.castShadow = true;
+            root.add(backPost);
+
+            const frontPost = new THREE.Mesh(frontPostGeom, castIronMat);
+            frontPost.position.set(px, 1.12, sd * 0.4);
+            frontPost.castShadow = true;
+            root.add(frontPost);
+          }
+
+          // Lower oak wrapping counter (front lip + lower storage deck)
+          const lowerShelf = new THREE.Mesh(
+            ownGeom(new RoundedBoxGeometry(sw * 0.96, 0.09, sd * 0.9, 2, 0.018)),
+            oakMat,
+          );
+          lowerShelf.position.set(0, 0.88, 0);
+          lowerShelf.castShadow = true;
+          lowerShelf.receiveShadow = true;
+          root.add(lowerShelf);
+
+          // Upper stepped display shelf for potted plants
+          const upperShelf = new THREE.Mesh(
+            ownGeom(new RoundedBoxGeometry(sw * 0.92, 0.08, sd * 0.48, 2, 0.015)),
+            oakMat,
+          );
+          upperShelf.position.set(0, 1.52, -sd * 0.2);
+          upperShelf.castShadow = true;
+          upperShelf.receiveShadow = true;
+          root.add(upperShelf);
+
+          // Charming pitched sage-and-cream striped nursery canopy roof
+          const miniCanopy = new THREE.Mesh(
+            ownGeom(new RoundedBoxGeometry(sw * 1.12, 0.07, sd * 1.06, 2, 0.015)),
+            umbrellaMat,
+          );
+          miniCanopy.position.set(0, 2.38, 0.04);
+          miniCanopy.rotation.x = 0.18;
+          miniCanopy.castShadow = true;
+          root.add(miniCanopy);
+
+          // Kraft-paper wrapping roll mounted along the front counter edge on brass brackets!
+          const kraftRoll = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.068, 0.068, sw * 0.52, 14)),
+            ownMat(new THREE.MeshStandardMaterial({ color: '#C9A276', roughness: 0.88 })),
+          );
+          kraftRoll.rotation.z = Math.PI * 0.5;
+          kraftRoll.position.set(0.18, 0.99, sd * 0.36);
+          kraftRoll.castShadow = true;
+          root.add(kraftRoll);
+
+          const rollRod = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.014, 0.014, sw * 0.62, 8)),
+            brassMat,
+          );
+          rollRod.rotation.z = Math.PI * 0.5;
+          rollRod.position.set(0.18, 0.99, sd * 0.36);
+          root.add(rollRod);
+
+          // Glass & brass botanical misting spray bottle sitting on the left wrapping corner
+          const mistBottle = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.055, 0.072, 0.19, 12)),
+            ownMat(
+              new THREE.MeshPhysicalMaterial({
+                color: '#7EC4B2',
+                roughness: 0.12,
+                transparent: true,
+                opacity: 0.82,
+                clearcoat: 0.9,
+              }),
+            ),
+          );
+          mistBottle.position.set(-sw * 0.34, 1.02, sd * 0.28);
+          mistBottle.castShadow = true;
+          root.add(mistBottle);
+
+          const mistNozzle = new THREE.Mesh(
+            ownGeom(new THREE.CylinderGeometry(0.02, 0.025, 0.07, 8)),
+            brassMat,
+          );
+          mistNozzle.position.set(-sw * 0.34, 1.15, sd * 0.28);
+          root.add(mistNozzle);
+
+          // Gold Boutique Ribbon Spool (visible once `nursery_expansion` upgrade is unlocked!)
+          nurseryRibbonMesh = new THREE.Mesh(
+            ownGeom(new THREE.TorusGeometry(0.085, 0.032, 8, 16)),
+            brassMat,
+          );
+          nurseryRibbonMesh.rotation.x = Math.PI * 0.5;
+          nurseryRibbonMesh.position.set(sw * 0.36, 0.97, sd * 0.24);
+          nurseryRibbonMesh.visible = false;
+          root.add(nurseryRibbonMesh);
+
+          // Subtle fresh-misted dew aura ring on the shelf when `station.isActive === true`
+          nurseryMistGlow = new THREE.Mesh(
+            ownGeom(new THREE.RingGeometry(0.68, 0.92, 24)),
+            ownMat(
+              new THREE.MeshBasicMaterial({
+                color: '#7CE0B8',
+                transparent: true,
+                opacity: 0.38,
+                side: THREE.DoubleSide,
+                depthWrite: false,
+              }),
+            ),
+          );
+          nurseryMistGlow.userData.skipGtao = true;
+          nurseryMistGlow.rotation.x = -Math.PI * 0.5;
+          nurseryMistGlow.position.set(0, 0.055, 0);
+          nurseryMistGlow.visible = false;
+          root.add(nurseryMistGlow);
+
+          // 8 Live Potted Houseplants across the nursery shelves (toggle dynamically with `station.stock`!)
+          const stockSlots: [
+            number,
+            number,
+            number,
+            'monstera' | 'fern' | 'snake_plant' | 'pothos',
+            'terracotta' | 'sage' | 'cream' | 'ochre',
+            number,
+          ][] = [
+            // Base 4 slots (visible immediately from Day 1!)
+            [-0.64, 1.56, -sd * 0.2, 'monstera', 'terracotta', 0.82],
+            [-0.22, 1.56, -sd * 0.2, 'fern', 'sage', 0.8],
+            [0.22, 1.56, -sd * 0.2, 'pothos', 'cream', 0.78],
+            [0.64, 1.56, -sd * 0.2, 'monstera', 'ochre', 0.8],
+            // Expanded 4 slots (compact scale 0.56 so leaves stay cleanly below upperShelf underside!)
+            [-0.68, 0.93, -sd * 0.22, 'fern', 'terracotta', 0.56],
+            [-0.24, 0.93, -sd * 0.22, 'snake_plant', 'cream', 0.56],
+            [0.24, 0.93, -sd * 0.22, 'monstera', 'sage', 0.56],
+            [0.68, 0.93, -sd * 0.22, 'pothos', 'terracotta', 0.56],
+          ];
+          nurseryStockMeshes = [];
+          for (const [px, py, pz, species, tone, sc] of stockSlots) {
+            const pot = this.botanicalFactory.createHouseplant(species, tone, sc, false);
+            pot.position.set(px, py, pz);
+            root.add(pot);
+            nurseryStockMeshes.push(pot);
+          }
+
+          itemAnchor.position.set(0, 0.94, sd * 0.14);
+          break;
+        }
       }
 
       if (progressCapable.has(station.kind)) {
@@ -3624,6 +3822,9 @@ export class CrumbAndCupRenderer {
         umbrellaGroup,
         extraBotanicalGroup,
         dogStationGroup,
+        nurseryStockMeshes,
+        nurseryRibbonMesh,
+        nurseryMistGlow,
         signBoardMat,
         lastActiveState: station.isActive,
         ownedGeometries,
@@ -4361,6 +4562,7 @@ export class CrumbAndCupRenderer {
     const hasUmbrellas = state.purchasedUpgrades.includes('umbrella_canopy');
     const hasLushPlanters = state.purchasedUpgrades.includes('lush_planters');
     const hasDeluxeDogs = state.purchasedUpgrades.includes('deluxe_dog_station');
+    const hasNurseryExpansion = state.purchasedUpgrades.includes('nursery_expansion');
     this.seatedPartyByTable.clear();
     for (const c of state.customers) {
       if (c.phase === 'enjoying' && c.tableStationId && c.tableItems.length > 1) {
@@ -4396,6 +4598,17 @@ export class CrumbAndCupRenderer {
       if (rig.dogStationGroup) {
         rig.dogStationGroup.visible = hasDeluxeDogs;
       }
+      if (rig.nurseryStockMeshes) {
+        for (let ni = 0; ni < rig.nurseryStockMeshes.length; ni += 1) {
+          rig.nurseryStockMeshes[ni].visible = ni < station.stock;
+        }
+      }
+      if (rig.nurseryRibbonMesh) {
+        rig.nurseryRibbonMesh.visible = hasNurseryExpansion;
+      }
+      if (rig.nurseryMistGlow) {
+        rig.nurseryMistGlow.visible = station.isActive;
+      }
 
       if (state.decorMode && MOVABLE_STATION_KINDS.has(station.kind)) {
         const isSelected = state.selectedDecorId === station.id;
@@ -4429,7 +4642,7 @@ export class CrumbAndCupRenderer {
         if (busy) {
           const ringColor = station.isWashing
             ? '#67AFC2'
-            : station.kind === 'cold_bar'
+            : station.kind === 'cold_bar' || station.kind === 'nursery_stand'
               ? '#5E9E7A'
               : station.kind === 'prep_board'
                 ? '#78A84A'
@@ -4438,7 +4651,8 @@ export class CrumbAndCupRenderer {
             station.kind === 'espresso' ||
             station.kind === 'cold_bar' ||
             station.kind === 'dough_bench' ||
-            station.kind === 'prep_board';
+            station.kind === 'prep_board' ||
+            station.kind === 'nursery_stand';
           const inSweetSpot =
             showSweetSpot &&
             station.progress >= SWEET_SPOT.min &&

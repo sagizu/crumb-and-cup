@@ -968,6 +968,76 @@ export function createLeafTexture(
   return finalizeTexture(canvas, 1, 1);
 }
 
+/** Glossy salted-caramel lattice drizzle swirled across steamed microfoam for Caramel Latte */
+export function createCaramelLatteArtTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(256, 256);
+  const bg = ctx.createRadialGradient(128, 128, 22, 128, 128, 126);
+  bg.addColorStop(0, '#F8EFE2');
+  bg.addColorStop(0.7, '#E6C8A2');
+  bg.addColorStop(1, '#B37A48');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle steamed foam micro-bubbles
+  ctx.fillStyle = 'rgba(255, 252, 245, 0.35)';
+  for (let i = 0; i < 40; i += 1) {
+    const a = (i * 2.3999) % (Math.PI * 2);
+    const r = 18 + (i * 7) % 88;
+    ctx.beginPath();
+    ctx.arc(128 + Math.cos(a) * r, 128 + Math.sin(a) * r, 2.2 + (i % 3), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Glossy golden caramel crosshatch lattice + circular swirl
+  ctx.lineCap = 'round';
+  for (const [color, lw, ox, oy] of [
+    ['rgba(128, 62, 14, 0.78)', 7.5, 1, 2],
+    ['#C87222', 5.5, 0, 0],
+    ['rgba(248, 198, 114, 0.7)', 2.2, -1, -1],
+  ] as const) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lw;
+    for (let i = -2; i <= 2; i += 1) {
+      const d = i * 32;
+      ctx.beginPath();
+      ctx.moveTo(42 + ox, 128 + d + oy);
+      ctx.quadraticCurveTo(128 + ox, 120 + d + oy, 214 + ox, 128 + d + oy);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(128 + d + ox, 42 + oy);
+      ctx.quadraticCurveTo(136 + d + ox, 128 + oy, 128 + d + ox, 214 + oy);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(128 + ox, 128 + oy, 72, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  return finalizeTexture(canvas, 1, 1);
+}
+
+/** Organic ribbed boutique kraft wrapping paper with fine botanical pulp fibers */
+export function createKraftPaperTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(256, 256);
+  ctx.fillStyle = '#C9A276';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Fine vertical kraft ribbing
+  for (let x = 0; x < 256; x += 4) {
+    ctx.fillStyle = x % 8 === 0 ? 'rgba(92, 62, 34, 0.08)' : 'rgba(255, 240, 218, 0.07)';
+    ctx.fillRect(x, 0, 2, 256);
+  }
+  // Natural pulp fibers & soft folds
+  for (let i = 0; i < 240; i += 1) {
+    const x = (i * 73) % 256;
+    const y = (i * 107) % 256;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(84, 54, 28, 0.16)' : 'rgba(246, 226, 198, 0.14)';
+    ctx.fillRect(x, y, 3 + (i % 5), 1.4);
+  }
+  return finalizeTexture(canvas, 2, 1);
+}
+
 /** Cozy hand-lettered Café Chalkboard Menu mounted on the back wall */
 export function createChalkboardMenuTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = createCanvas(512, 320);
@@ -987,25 +1057,26 @@ export function createChalkboardMenuTexture(): THREE.CanvasTexture {
   ctx.strokeRect(16, 16, 480, 288);
 
   ctx.fillStyle = '#F7D08A';
-  ctx.font = '700 30px Georgia, serif';
+  ctx.font = '700 28px Georgia, serif';
   ctx.textAlign = 'center';
-  ctx.fillText('— TODAY\'S MENU —', 256, 62);
+  ctx.fillText('— TODAY\'S MENU —', 256, 56);
 
   const lines = [
-    ['Espresso · Latte', '7 / 10'],
+    ['Espresso · Latte · Caramel', '7 / 10 / 13'],
     ['Iced Latte · Matcha', '11 / 12'],
     ['Warm Croissant', '8'],
     ['Sourdough · Avo Toast', '14 / 13'],
+    ['🪴 Monstera · Boston Fern', '18 / 16'],
   ];
-  ctx.font = '600 22px "Nunito", sans-serif';
+  ctx.font = '600 21px "Nunito", sans-serif';
   for (let i = 0; i < lines.length; i += 1) {
-    const y = 118 + i * 48;
+    const y = 104 + i * 44;
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#FAF3E8';
-    ctx.fillText(lines[i][0], 46, y);
+    ctx.fillStyle = i === 4 ? '#B7E2B0' : '#FAF3E8';
+    ctx.fillText(lines[i][0], 40, y);
     ctx.textAlign = 'right';
     ctx.fillStyle = '#EBB96B';
-    ctx.fillText(lines[i][1], 466, y);
+    ctx.fillText(lines[i][1], 472, y);
   }
 
   return finalizeTexture(canvas, 1, 1);
@@ -1173,11 +1244,14 @@ export function createOrderBubbleTexture(
   const iconMap: Record<MenuItemKind | 'happy', [string, string]> = {
     espresso_cup: ['☕', 'Espresso'],
     latte_cup: ['🥛', 'Latte'],
+    caramel_latte: ['🍮', 'Caramel'],
     iced_latte: ['🧊', 'Iced Latte'],
     iced_matcha: ['🍵', 'Matcha'],
     croissant: ['🥐', 'Croissant'],
     sourdough_loaf: ['🍞', 'Sourdough'],
     avocado_toast: ['🥑', 'Avo Toast'],
+    potted_monstera: ['🪴', 'Monstera'],
+    potted_fern: ['🌿', 'Boston Fern'],
     happy: ['🌿', 'Lovely!'],
   };
   const [emoji, label] = iconMap[kind];

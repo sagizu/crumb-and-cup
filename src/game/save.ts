@@ -37,6 +37,7 @@ export function sanitizeSettings(
     difficulty: raw?.difficulty === 'bustling' ? 'bustling' : 'cozy',
     cameraMode: raw?.cameraMode === 'isometric' ? 'isometric' : 'first_person',
     splitLayout: raw?.splitLayout === 'horizontal' ? 'horizontal' : 'vertical',
+    hapticsEnabled: raw?.hapticsEnabled !== false,
   };
 }
 

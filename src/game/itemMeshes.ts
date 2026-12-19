@@ -2,11 +2,14 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import {
   createBrushedMetalTexture,
+  createCaramelLatteArtTexture,
   createCoffeeBeansBumpTexture,
   createCoffeeBeansTexture,
   createEspressoCremaTexture,
   createIcedDrinkTexture,
+  createKraftPaperTexture,
   createLatteArtTexture,
+  createLeafTexture,
   createSourdoughBumpTexture,
   createSourdoughCrustTexture,
   createWoodTexture,
@@ -59,12 +62,21 @@ export class ItemMeshFactory {
   private readonly groundMoundGeom: THREE.SphereGeometry;
   private readonly beanBagGeom: RoundedBoxGeometry;
   private readonly flourSackGeom: THREE.SphereGeometry;
+  private readonly kraftWrapGeom: THREE.LatheGeometry;
+  private readonly nurseryPotGeom: THREE.LatheGeometry;
+  private readonly nurserySoilGeom: THREE.CircleGeometry;
+  private readonly twineRingGeom: THREE.TorusGeometry;
+  private readonly twineBowGeom: THREE.TorusGeometry;
+  private readonly wrappedMonsteraLeafGeom: THREE.PlaneGeometry;
+  private readonly wrappedFernFrondGeom: THREE.PlaneGeometry;
 
   // Shared PBR materials
   private readonly porcelainMat: THREE.MeshPhysicalMaterial;
   private readonly stonewareMat: THREE.MeshPhysicalMaterial;
+  private readonly caramelCupMat: THREE.MeshPhysicalMaterial;
   private readonly espressoCremaMat: THREE.MeshStandardMaterial;
   private readonly latteArtMat: THREE.MeshStandardMaterial;
+  private readonly caramelLatteArtMat: THREE.MeshStandardMaterial;
   private readonly foamMat: THREE.MeshStandardMaterial;
   private readonly clearGlassMat: THREE.MeshPhysicalMaterial;
   private readonly iceMat: THREE.MeshPhysicalMaterial;
@@ -87,6 +99,12 @@ export class ItemMeshFactory {
   private readonly chiliMat: THREE.MeshStandardMaterial;
   private readonly beansMat: THREE.MeshStandardMaterial;
   private readonly kraftMat: THREE.MeshStandardMaterial;
+  private readonly kraftPaperMat: THREE.MeshStandardMaterial;
+  private readonly terracottaPotMat: THREE.MeshStandardMaterial;
+  private readonly pottingSoilMat: THREE.MeshStandardMaterial;
+  private readonly juteTwineMat: THREE.MeshStandardMaterial;
+  private readonly wrappedMonsteraMat: THREE.MeshStandardMaterial;
+  private readonly wrappedFernMat: THREE.MeshStandardMaterial;
   private readonly flourMat: THREE.MeshStandardMaterial;
   private readonly warmAuraMat: THREE.MeshBasicMaterial;
   private readonly perfectAuraMat: THREE.MeshBasicMaterial;
@@ -95,6 +113,10 @@ export class ItemMeshFactory {
     // --- Textures ---
     const cremaTex = this.trackTex(createEspressoCremaTexture());
     const latteTex = this.trackTex(createLatteArtTexture());
+    const caramelLatteTex = this.trackTex(createCaramelLatteArtTexture());
+    const kraftPaperTex = this.trackTex(createKraftPaperTexture());
+    const monsteraLeafTex = this.trackTex(createLeafTexture('monstera'));
+    const fernLeafTex = this.trackTex(createLeafTexture('fern'));
     const icedLatteTex = this.trackTex(createIcedDrinkTexture('latte'));
     const icedMatchaTex = this.trackTex(createIcedDrinkTexture('matcha'));
     const sourdoughTex = this.trackTex(createSourdoughCrustTexture());
@@ -124,11 +146,22 @@ export class ItemMeshFactory {
         clearcoatRoughness: 0.25,
       }),
     );
+    this.caramelCupMat = this.trackMat(
+      new THREE.MeshPhysicalMaterial({
+        color: '#F5DFC4',
+        roughness: 0.22,
+        clearcoat: 0.78,
+        clearcoatRoughness: 0.14,
+      }),
+    );
     this.espressoCremaMat = this.trackMat(
       new THREE.MeshStandardMaterial({ map: cremaTex, roughness: 0.22 }),
     );
     this.latteArtMat = this.trackMat(
       new THREE.MeshStandardMaterial({ map: latteTex, roughness: 0.3 }),
+    );
+    this.caramelLatteArtMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ map: caramelLatteTex, roughness: 0.22 }),
     );
     this.foamMat = this.trackMat(
       new THREE.MeshStandardMaterial({ color: '#FFFBF3', roughness: 0.42 }),
@@ -248,6 +281,38 @@ export class ItemMeshFactory {
     );
     this.kraftMat = this.trackMat(
       new THREE.MeshStandardMaterial({ color: '#C99E6B', roughness: 0.86 }),
+    );
+    this.kraftPaperMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        map: kraftPaperTex,
+        roughness: 0.88,
+        side: THREE.DoubleSide,
+      }),
+    );
+    this.terracottaPotMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#C46F4B', roughness: 0.76 }),
+    );
+    this.pottingSoilMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#3F2D20', roughness: 0.96 }),
+    );
+    this.juteTwineMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: '#8C5C32', roughness: 0.9 }),
+    );
+    this.wrappedMonsteraMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        map: monsteraLeafTex,
+        alphaTest: 0.45,
+        roughness: 0.52,
+        side: THREE.DoubleSide,
+      }),
+    );
+    this.wrappedFernMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        map: fernLeafTex,
+        alphaTest: 0.45,
+        roughness: 0.62,
+        side: THREE.DoubleSide,
+      }),
     );
     this.flourMat = this.trackMat(
       new THREE.MeshStandardMaterial({ color: '#FBF5EA', roughness: 0.9 }),
@@ -466,6 +531,51 @@ export class ItemMeshFactory {
     this.groundMoundGeom = this.trackGeom(new THREE.SphereGeometry(0.19, 14, 10));
     this.warmAuraGeom = this.trackGeom(new THREE.CircleGeometry(0.42, 20));
     this.perfectAuraGeom = this.trackGeom(new THREE.RingGeometry(0.32, 0.45, 24));
+
+    // Kraft-paper boutique plant wrap cone + sculpted terracotta pot + curved alpha-tested leaves!
+    const wrapPts = [
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(0.15, 0.0),
+      new THREE.Vector2(0.195, 0.16),
+      new THREE.Vector2(0.245, 0.34),
+      new THREE.Vector2(0.275, 0.42),
+    ];
+    this.kraftWrapGeom = this.trackGeom(new THREE.LatheGeometry(wrapPts, 14));
+
+    const potPts = [
+      new THREE.Vector2(0.0, 0.01),
+      new THREE.Vector2(0.12, 0.01),
+      new THREE.Vector2(0.165, 0.24),
+      new THREE.Vector2(0.18, 0.28),
+      new THREE.Vector2(0.155, 0.28),
+      new THREE.Vector2(0.145, 0.22),
+    ];
+    this.nurseryPotGeom = this.trackGeom(new THREE.LatheGeometry(potPts, 16));
+    this.nurserySoilGeom = this.trackGeom(new THREE.CircleGeometry(0.145, 14));
+    this.twineRingGeom = this.trackGeom(new THREE.TorusGeometry(0.195, 0.014, 7, 18));
+    this.twineBowGeom = this.trackGeom(new THREE.TorusGeometry(0.036, 0.009, 6, 12));
+
+    const mLeaf = new THREE.PlaneGeometry(0.32, 0.34, 4, 4);
+    mLeaf.translate(0, 0.17, 0);
+    const mPos = mLeaf.attributes.position;
+    for (let i = 0; i < mPos.count; i += 1) {
+      const y = Math.max(0, mPos.getY(i));
+      const x = mPos.getX(i);
+      mPos.setZ(i, -y * y * 0.42 - x * x * 0.35);
+    }
+    mLeaf.computeVertexNormals();
+    this.wrappedMonsteraLeafGeom = this.trackGeom(mLeaf);
+
+    const fLeaf = new THREE.PlaneGeometry(0.17, 0.42, 2, 6);
+    fLeaf.translate(0, 0.21, 0);
+    const fPos = fLeaf.attributes.position;
+    for (let i = 0; i < fPos.count; i += 1) {
+      const y = Math.max(0, fPos.getY(i));
+      const t = THREE.MathUtils.clamp(y / 0.42, 0, 1);
+      fPos.setZ(i, -Math.pow(t, 1.65) * 0.14);
+    }
+    fLeaf.computeVertexNormals();
+    this.wrappedFernFrondGeom = this.trackGeom(fLeaf);
   }
 
   private trackGeom<T extends THREE.BufferGeometry>(g: T): T {
@@ -521,7 +631,9 @@ export class ItemMeshFactory {
       (kind === 'croissant' ||
         kind === 'sourdough_loaf' ||
         kind === 'croissant_tray_baked' ||
-        kind === 'avocado_toast')
+        kind === 'avocado_toast' ||
+        kind === 'potted_monstera' ||
+        kind === 'potted_fern')
     ) {
       const aura = new THREE.Mesh(this.warmAuraGeom, this.warmAuraMat);
       aura.userData.skipGtao = true;
@@ -533,30 +645,38 @@ export class ItemMeshFactory {
     switch (kind) {
       case 'espresso_cup':
       case 'latte_cup':
+      case 'caramel_latte':
       case 'empty_cup': {
-        const saucer = new THREE.Mesh(this.saucerGeom, this.porcelainMat);
+        const cupMat = kind === 'caramel_latte' ? this.caramelCupMat : this.porcelainMat;
+        const saucer = new THREE.Mesh(this.saucerGeom, cupMat);
         saucer.castShadow = true;
         saucer.receiveShadow = true;
         group.add(saucer);
 
-        const cup = new THREE.Mesh(this.cupGeom, this.porcelainMat);
+        const cup = new THREE.Mesh(this.cupGeom, cupMat);
         cup.position.y = 0.025;
+        if (kind === 'caramel_latte') {
+          cup.scale.set(1.04, 1.12, 1.04);
+        }
         cup.castShadow = true;
         group.add(cup);
 
-        const handle = new THREE.Mesh(this.cupHandleGeom, this.porcelainMat);
-        handle.position.set(0.195, 0.155, 0);
+        const handle = new THREE.Mesh(this.cupHandleGeom, cupMat);
+        handle.position.set(0.195, kind === 'caramel_latte' ? 0.17 : 0.155, 0);
         handle.rotation.z = -Math.PI * 0.55;
         handle.castShadow = true;
         group.add(handle);
 
         if (kind !== 'empty_cup') {
-          const liquid = new THREE.Mesh(
-            this.cupLiquidGeom,
-            kind === 'latte_cup' ? this.latteArtMat : this.espressoCremaMat,
-          );
+          const liquidMat =
+            kind === 'caramel_latte'
+              ? this.caramelLatteArtMat
+              : kind === 'latte_cup'
+                ? this.latteArtMat
+                : this.espressoCremaMat;
+          const liquid = new THREE.Mesh(this.cupLiquidGeom, liquidMat);
           liquid.rotation.x = -Math.PI * 0.5;
-          liquid.position.y = 0.248;
+          liquid.position.y = kind === 'caramel_latte' ? 0.278 : 0.248;
           group.add(liquid);
         }
         break;
@@ -797,6 +917,64 @@ export class ItemMeshFactory {
         plate.scale.setScalar(0.55);
         plate.position.set(0, 0.05, 0.13);
         group.add(plate);
+        break;
+      }
+
+      case 'potted_monstera':
+      case 'potted_fern': {
+        // Boutique kraft-paper wrapped terracotta houseplant tied with rustic jute twine!
+        const wrap = new THREE.Mesh(this.kraftWrapGeom, this.kraftPaperMat);
+        wrap.castShadow = true;
+        wrap.receiveShadow = true;
+        group.add(wrap);
+
+        const pot = new THREE.Mesh(this.nurseryPotGeom, this.terracottaPotMat);
+        pot.position.y = 0.02;
+        group.add(pot);
+
+        const soil = new THREE.Mesh(this.nurserySoilGeom, this.pottingSoilMat);
+        soil.rotation.x = -Math.PI * 0.5;
+        soil.position.y = 0.26;
+        group.add(soil);
+
+        const twine = new THREE.Mesh(this.twineRingGeom, this.juteTwineMat);
+        twine.rotation.x = Math.PI * 0.5;
+        twine.position.y = 0.175;
+        group.add(twine);
+
+        for (const side of [-1, 1]) {
+          const bow = new THREE.Mesh(this.twineBowGeom, this.juteTwineMat);
+          bow.position.set(side * 0.032, 0.18, 0.2);
+          bow.rotation.y = side * 0.35;
+          group.add(bow);
+        }
+
+        if (kind === 'potted_monstera') {
+          for (let i = 0; i < 5; i += 1) {
+            const ang = (i / 5) * Math.PI * 2 + 0.25;
+            const leaf = new THREE.Mesh(this.wrappedMonsteraLeafGeom, this.wrappedMonsteraMat);
+            leaf.position.set(Math.cos(ang) * 0.04, 0.27, Math.sin(ang) * 0.04);
+            leaf.rotation.y = ang;
+            leaf.rotation.x = 0.42 + (i % 2) * 0.22;
+            leaf.scale.setScalar(0.92 + (i % 3) * 0.12);
+            leaf.castShadow = true;
+            leaf.userData.skipGtao = true;
+            group.add(leaf);
+          }
+        } else {
+          for (let i = 0; i < 8; i += 1) {
+            const ring = i < 5 ? 0 : 1;
+            const ang = (i / (ring === 0 ? 5 : 3)) * Math.PI * 2 + ring * 0.5;
+            const frond = new THREE.Mesh(this.wrappedFernFrondGeom, this.wrappedFernMat);
+            frond.position.set(Math.cos(ang) * 0.03, 0.27, Math.sin(ang) * 0.03);
+            frond.rotation.y = ang;
+            frond.rotation.x = ring === 0 ? 0.62 : 0.25;
+            frond.scale.setScalar(ring === 0 ? 1.0 : 0.8);
+            frond.castShadow = true;
+            frond.userData.skipGtao = true;
+            group.add(frond);
+          }
+        }
         break;
       }
 

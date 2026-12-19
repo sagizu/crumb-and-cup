@@ -5,11 +5,14 @@ import type { ItemKind, MenuItemKind, PartyKind } from '../game/types';
 const MENU_EMOJI: Record<MenuItemKind, string> = {
   espresso_cup: '☕',
   latte_cup: '🥛',
+  caramel_latte: '🍮',
   iced_latte: '🧊',
   iced_matcha: '🍵',
   croissant: '🥐',
   sourdough_loaf: '🍞',
   avocado_toast: '🥑',
+  potted_monstera: '🪴',
+  potted_fern: '🌿',
 };
 
 const PARTY_ICON: Record<PartyKind, string> = {

@@ -14,21 +14,27 @@ export interface ProjectedOrderBubble {
 const SHORT_ITEM_LABEL: Record<MenuItemKind, string> = {
   espresso_cup: 'Espresso',
   latte_cup: 'Latte',
+  caramel_latte: 'Caramel Latte',
   iced_latte: 'Iced Latte',
   iced_matcha: 'Iced Matcha',
   croissant: 'Croissant',
   sourdough_loaf: 'Sourdough',
   avocado_toast: 'Avo Toast',
+  potted_monstera: 'Monstera',
+  potted_fern: 'Boston Fern',
 };
 
 const ITEM_ICON: Record<MenuItemKind, string> = {
   espresso_cup: '☕',
   latte_cup: '🥛',
+  caramel_latte: '🍮',
   iced_latte: '🧊',
   iced_matcha: '🍵',
   croissant: '🥐',
   sourdough_loaf: '🍞',
   avocado_toast: '🥑',
+  potted_monstera: '🪴',
+  potted_fern: '🌿',
 };
 
 function getPartyTag(

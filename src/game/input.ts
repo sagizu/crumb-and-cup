@@ -1,4 +1,29 @@
-import type { InputMode, InputSnapshot, PlayerInputFrame } from './types';
+import type { InputMode, InputSnapshot, PlayerId, PlayerInputFrame } from './types';
+
+export type HapticPreset = 'pickup' | 'craft' | 'sweet_spot' | 'serve' | 'celebration';
+
+interface HapticActuator {
+  playEffect?: (
+    type: string,
+    params: {
+      startDelay?: number;
+      duration: number;
+      weakMagnitude: number;
+      strongMagnitude: number;
+    },
+  ) => Promise<string> | void;
+}
+
+const HAPTIC_PROFILES: Record<
+  HapticPreset,
+  { duration: number; weakMagnitude: number; strongMagnitude: number }
+> = {
+  pickup: { duration: 35, weakMagnitude: 0.14, strongMagnitude: 0.04 },
+  craft: { duration: 72, weakMagnitude: 0.26, strongMagnitude: 0.12 },
+  sweet_spot: { duration: 115, weakMagnitude: 0.52, strongMagnitude: 0.34 },
+  serve: { duration: 92, weakMagnitude: 0.4, strongMagnitude: 0.2 },
+  celebration: { duration: 175, weakMagnitude: 0.62, strongMagnitude: 0.44 },
+};
 
 const GAMEPAD_DEADZONE = 0.24;
 const GAMEPAD_LOOK_DEADZONE = 0.18;
@@ -329,5 +354,47 @@ export class InputManager {
       },
       connectedGamepads,
     };
+  }
+
+  /**
+   * Gentle, cozy per-player controller haptic feedback via the standard Gamepad Vibration API.
+   * Gracefully no-ops on browsers or controllers that do not expose vibrationActuator.
+   */
+  triggerHaptic(target: PlayerId | 'both', preset: HapticPreset): void {
+    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
+      return;
+    }
+    const pads = navigator.getGamepads();
+    const activePads: Gamepad[] = [];
+    for (const pad of pads) {
+      if (pad && pad.connected) {
+        activePads.push(pad);
+      }
+    }
+    if (activePads.length === 0) return;
+
+    const indices = target === 'both' ? [0, 1] : [target === 1 ? 0 : 1];
+    const profile = HAPTIC_PROFILES[preset];
+    for (const idx of indices) {
+      const pad = activePads[idx] as (Gamepad & { vibrationActuator?: HapticActuator }) | undefined;
+      const actuator = pad?.vibrationActuator;
+      if (actuator && typeof actuator.playEffect === 'function') {
+        try {
+          const res = actuator.playEffect('dual-rumble', {
+            startDelay: 0,
+            duration: profile.duration,
+            weakMagnitude: profile.weakMagnitude,
+            strongMagnitude: profile.strongMagnitude,
+          });
+          if (res && typeof (res as Promise<string>).catch === 'function') {
+            void (res as Promise<string>).catch(() => {
+              // Ignore browser gesture/focus rejection on vibrationActuator
+            });
+          }
+        } catch {
+          // Ignore unsupported haptic actuator implementations
+        }
+      }
+    }
   }
 }
